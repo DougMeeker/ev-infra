@@ -111,7 +111,7 @@ const Header = () => {
 
         {/* Logo */}
         <Link to="/" style={{ textDecoration: 'none', color: 'var(--text)', flexShrink: 0 }}>
-          <img src={`${process.env.PUBLIC_URL}/favicon.svg`} alt="EV Infra Logo" width="25px" />
+          <img src={`${process.env.PUBLIC_URL}/favicon.svg`} alt="EV Ultra Logo" width="25px" />
         </Link>
 
         {/* Primary icon links */}

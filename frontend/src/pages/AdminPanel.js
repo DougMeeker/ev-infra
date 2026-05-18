@@ -1,8 +1,8 @@
 /**
  * Admin Panel – user role management.
  *
- * Lists all Authelia users and their current role assignments.
- * Admins can create, edit, and delete role assignments.
+ * Lists all role assignments. Admins can create, edit, and delete role assignments.
+ * Username must be the user's AD sAMAccountName (e.g. jsmith).
  *
  * Roles:
  *   admin    – full access
@@ -14,7 +14,6 @@
 import React, { useEffect, useState, useCallback, useRef } from "react";
 import AsyncCombo from "../components/AsyncCombo";
 import {
-  adminListUsers,
   adminListRoles,
   adminCreateRole,
   adminUpdateRole,
@@ -76,9 +75,6 @@ export default function AdminPanel() {
   }, []);
 
   useEffect(() => { reload(); }, [reload]);
-
-  // ── Role lookup by username ────────────────────────────────────────
-  const roleFor = (username) => roles.find((r) => r.username === username);
 
   // ── Open form for create or edit ──────────────────────────────────
   const openCreate = (username) => {
@@ -363,10 +359,10 @@ export default function AdminPanel() {
         </div>
       )}
 
-      {/* ── Users table ──────────────────────────────────────────── */}
+      {/* ── Role assignments table ───────────────────────────────── */}
       <div style={card}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
-          <h3 style={{ margin: 0 }}>Users</h3>
+          <h3 style={{ margin: 0 }}>Role assignments</h3>
           <button style={btnPrimary} onClick={() => openCreate("")}>+ Assign role</button>
         </div>
 
@@ -375,82 +371,34 @@ export default function AdminPanel() {
             <thead>
               <tr>
                 <th style={th}>Username</th>
-                <th style={th}>Display name</th>
-                <th style={th}>Email</th>
                 <th style={th}>Role</th>
-                <th style={th}>Scope</th>
+                <th style={th}>District</th>
+                <th style={th}>Site</th>
                 <th style={th}>Actions</th>
               </tr>
             </thead>
             <tbody>
-              {users.map((u) => {
-                const r = roleFor(u.username);
-                return (
-                  <tr key={u.username}>
-                    <td style={td}><code style={{ fontSize: "0.85rem" }}>{u.username}</code></td>
-                    <td style={td}>{u.displayname || "—"}</td>
-                    <td style={td}>{u.email || "—"}</td>
-                    <td style={td}>{r ? badge(r.role) : <span style={{ color: "var(--text-secondary)", fontSize: "0.82rem" }}>none</span>}</td>
-                    <td style={td}>
-                      {r && r.role === "district" && `District ${r.district}`}
-                      {r && r.role === "site" && (r.site_name || `Site #${r.site_id}`)}
-                    </td>
-                    <td style={td}>
-                      {r ? (
-                        <div style={{ display: "flex", gap: "6px" }}>
-                          <button style={btnSecondary} onClick={() => openEdit(r)}>Edit</button>
-                          <button style={btnDanger}    onClick={() => handleDelete(r.id, u.username)}>Remove</button>
-                        </div>
-                      ) : (
-                        <button style={btnSecondary} onClick={() => openCreate(u.username)}>Assign</button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-              {users.length === 0 && (
-                <tr><td colSpan={6} style={{ ...td, textAlign: "center", color: "var(--text-secondary)" }}>No users found</td></tr>
+              {roles.map((r) => (
+                <tr key={r.id}>
+                  <td style={td}><code style={{ fontSize: "0.85rem" }}>{r.username}</code></td>
+                  <td style={td}>{badge(r.role)}</td>
+                  <td style={td}>{r.district != null ? r.district : "—"}</td>
+                  <td style={td}>{r.site_name || (r.site_id != null ? `#${r.site_id}` : "—")}</td>
+                  <td style={td}>
+                    <div style={{ display: "flex", gap: "6px" }}>
+                      <button style={btnSecondary} onClick={() => openEdit(r)}>Edit</button>
+                      <button style={btnDanger}    onClick={() => handleDelete(r.id, r.username)}>Remove</button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {roles.length === 0 && (
+                <tr><td colSpan={5} style={{ ...td, textAlign: "center", color: "var(--text-secondary)" }}>No role assignments yet</td></tr>
               )}
             </tbody>
           </table>
         </div>
       </div>
-
-      {/* ── All assignments table ─────────────────────────────────── */}
-      {roles.length > 0 && (
-        <div style={card}>
-          <h3 style={{ marginTop: 0, marginBottom: "1rem" }}>All role assignments</h3>
-          <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse" }}>
-              <thead>
-                <tr>
-                  <th style={th}>Username</th>
-                  <th style={th}>Role</th>
-                  <th style={th}>District</th>
-                  <th style={th}>Site</th>
-                  <th style={th}>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {roles.map((r) => (
-                  <tr key={r.id}>
-                    <td style={td}><code style={{ fontSize: "0.85rem" }}>{r.username}</code></td>
-                    <td style={td}>{badge(r.role)}</td>
-                    <td style={td}>{r.district != null ? r.district : "—"}</td>
-                    <td style={td}>{r.site_name || (r.site_id != null ? `#${r.site_id}` : "—")}</td>
-                    <td style={td}>
-                      <div style={{ display: "flex", gap: "6px" }}>
-                        <button style={btnSecondary} onClick={() => openEdit(r)}>Edit</button>
-                        <button style={btnDanger}    onClick={() => handleDelete(r.id, r.username)}>Remove</button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
