@@ -29,8 +29,7 @@ const SiteMultiSelect = ({ initialSelectedIds = [], onChange }) => {
 
   useEffect(() => {
     if (onChange) onChange(Array.from(selected));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected]);
+  }, [selected, onChange]);
 
   const filtered = useMemo(() => {
     const term = q.trim().toLowerCase();

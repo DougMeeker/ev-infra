@@ -8,7 +8,7 @@ from ..extensions import db
 from ..models import project_sites
 
 
-@site_bp.route("/", methods=["GET"])
+@site_bp.route("/", methods=["GET"], strict_slashes=False)
 def get_sites():
     from sqlalchemy import func
     
@@ -260,7 +260,7 @@ def update_site(site_id):
     return site.to_dict(), 200
 
 
-@site_bp.route("/", methods=["POST"])
+@site_bp.route("/", methods=["POST"], strict_slashes=False)
 @require_role("admin", "hq")
 def create_site():
     data = request.get_json(silent=True) or {}

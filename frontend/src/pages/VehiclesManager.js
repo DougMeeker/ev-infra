@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { listVehicles, createVehicle, updateVehicle, deleteVehicle, getSites, getCatalog } from '../api';
 import { useDebounce } from '../hooks';
@@ -21,6 +21,7 @@ const VehiclesManager = () => {
   const debouncedSearch = useDebounce(search, 300);
   const [siteId, setSiteId] = useState('');
   const [departmentId, setDepartmentId] = useState('');
+  const debouncedDepartmentId = useDebounce(departmentId, 300);
   const [mcCode, setMcCode] = useState('');
   const [sites, setSites] = useState([]);
   const [catalog, setCatalog] = useState([]);
@@ -28,9 +29,9 @@ const VehiclesManager = () => {
   const [creating, setCreating] = useState(false);
   const [editingId, setEditingId] = useState(null);
 
-  const load = () => {
+  const load = useCallback(() => {
     setLoading(true);
-    listVehicles({ page, perPage, order, sort, search: debouncedSearch, siteId, departmentId, mcCode })
+    listVehicles({ page, perPage, order, sort, search: debouncedSearch, siteId, departmentId: debouncedDepartmentId, mcCode })
       .then(res => {
         setItems(res.data.items);
         setTotal(res.data.total);
@@ -38,7 +39,7 @@ const VehiclesManager = () => {
       })
       .catch(err => console.error('Vehicles load error', err))
       .finally(() => setLoading(false));
-  };
+  }, [page, perPage, order, sort, debouncedSearch, siteId, debouncedDepartmentId, mcCode]);
 
   useEffect(() => {
     getSites().then(res => setSites(res.data || [])).catch(() => { });
@@ -47,8 +48,7 @@ const VehiclesManager = () => {
       setCatalog(sorted);
     }).catch(() => { });
   }, []);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { load(); }, [page, perPage, order, sort, debouncedSearch, siteId, departmentId, mcCode]);
+  useEffect(() => { load(); }, [load]);
 
   const toggleSort = (field) => {
     if (sort === field) {

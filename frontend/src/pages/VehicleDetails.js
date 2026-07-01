@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { getEquipmentDetails, updateEquipmentDetails, getEquipmentUsage, upsertEquipmentUsage, deleteEquipmentItem } from '../api';
 import SiteSelector from '../components/SiteSelector';
@@ -25,7 +25,7 @@ const VehicleDetails = () => {
     return false;
   }, [isAuthenticated, role, district, vehicle]);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
       const vehRes = await getEquipmentDetails(id);
       setVehicle(vehRes.data);
@@ -51,10 +51,9 @@ const VehicleDetails = () => {
     } catch (e) {
       console.error('Load vehicle failed', e);
     }
-  };
+  }, [id]);
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { load(); }, [id]);
+  useEffect(() => { load(); }, [load]);
 
   const saveMeta = async () => {
     const payload = {

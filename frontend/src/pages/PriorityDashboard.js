@@ -63,13 +63,12 @@ const PriorityDashboard = () => {
   useEffect(() => {
     getWeightProfiles().then((res) => {
       setProfiles(res.data);
-      if (res.data.length > 0 && !activeProfile) {
+      if (res.data.length > 0) {
         setActiveProfile(res.data[0]);
         setEditWeights(res.data[0]);
         setEditProfileName(res.data[0].name);
       }
     }).catch(console.error);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const fetchScores = useCallback(() => {

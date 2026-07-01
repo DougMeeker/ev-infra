@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { useParams, useNavigate } from "react-router-dom";
+import React, { useEffect, useState, useCallback } from 'react';
+import { useNavigate } from "react-router-dom";
 import { getChargers, getProjects, createCharger, updateCharger, deleteCharger } from '../api';
 import { Link } from "react-router-dom";
 
@@ -23,7 +23,7 @@ export default function ChargersSection({ siteId, canEdit = false }) {
   const [chargerNew, setChargerNew] = useState({ kw: '', port_count: '', handle_type: '', manufacturer: '', model_number: '', project_id: '', date_installed: '', description: '' });
   const navigate = useNavigate();
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setChargersLoading(true);
     try {
       const [chRes, prRes] = await Promise.all([
@@ -35,10 +35,9 @@ export default function ChargersSection({ siteId, canEdit = false }) {
     } finally {
       setChargersLoading(false);
     }
-  };
+  }, [siteId]);
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { load(); }, [siteId]);
+  useEffect(() => { load(); }, [load]);
 
   return (
     <div className="card">

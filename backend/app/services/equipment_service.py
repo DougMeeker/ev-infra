@@ -1,11 +1,41 @@
 import calendar as _calendar
+import re
 from datetime import datetime
 from flask import jsonify
+from sqlalchemy import asc, desc, func
+from sqlalchemy.sql.expression import nullslast
 from ..models import Site, Equipment, EquipmentUsage, EquipmentCatalog
 from ..extensions import db
 
 
-def list_equipment(site_id, end_year, end_month, page=1, per_page=25):
+_SQL_SORT_COLS = {'equipment_id', 'mc_code', 'department_id', 'description', 'last_year_miles'}
+_PYTHON_SORT_COLS = {'energy_per_mile', 'miles_source', 'daily_avg_kwh', 'daily_max_kwh', 'avg_power_kw'}
+_DEPT_CODE_RE = re.compile(r'^\s*(\d{2})-?(\d{4})\s*$')
+
+
+def _resolve_department_district(department_id_value):
+    """Resolve a department code like 07-1234 (or 071234) to its district."""
+    if not department_id_value:
+        return None
+
+    from ..models import Department
+
+    for token in str(department_id_value).split(','):
+        token = token.strip()
+        if not token:
+            continue
+        match = _DEPT_CODE_RE.match(token)
+        if not match:
+            continue
+        district = int(match.group(1))
+        unit = int(match.group(2))
+        dept = Department.query.filter_by(district=district, unit=unit).first()
+        if dept is not None:
+            return dept.district
+    return None
+
+
+def list_equipment(site_id, end_year, end_month, page=1, per_page=25, sort_by=None, sort_dir='asc'):
     site = Site.query.get(site_id)
     if not site or site.is_deleted:
         return {"error": "Site not found"}, 404
@@ -22,7 +52,33 @@ def list_equipment(site_id, end_year, end_month, page=1, per_page=25):
     if per_page is None or per_page <= 0:
         per_page = 25
     offset = (page - 1) * per_page
-    equipment_rows = base_query.order_by(Equipment.id.asc()).offset(offset).limit(per_page).all()
+    sort_asc = (sort_dir or 'asc').lower() != 'desc'
+    _dir = asc if sort_asc else desc
+    sorted_query = base_query
+    python_sort = sort_by if sort_by in _PYTHON_SORT_COLS else None
+    if sort_by == 'equipment_id':
+        sorted_query = sorted_query.order_by(nullslast(_dir(Equipment.equipment_id)))
+    elif sort_by == 'mc_code':
+        sorted_query = sorted_query.order_by(_dir(Equipment.mc_code))
+    elif sort_by == 'department_id':
+        sorted_query = sorted_query.order_by(nullslast(_dir(Equipment.department_id)))
+    elif sort_by == 'description':
+        sorted_query = sorted_query.outerjoin(
+            EquipmentCatalog, Equipment.mc_code == EquipmentCatalog.mc_code
+        ).order_by(nullslast(_dir(EquipmentCatalog.description)))
+    elif sort_by == 'last_year_miles':
+        usage_subq = db.session.query(
+            EquipmentUsage.equipment_id.label('eid'),
+            func.sum(EquipmentUsage.miles).label('total_miles')
+        ).filter(
+            EquipmentUsage.year * 12 + EquipmentUsage.month - 1 >= start_ordinal,
+            EquipmentUsage.year * 12 + EquipmentUsage.month - 1 <= end_ordinal
+        ).group_by(EquipmentUsage.equipment_id).subquery()
+        sorted_query = sorted_query.outerjoin(usage_subq, Equipment.id == usage_subq.c.eid)
+        sorted_query = sorted_query.order_by(nullslast(_dir(usage_subq.c.total_miles)))
+    else:
+        sorted_query = sorted_query.order_by(Equipment.id.asc())
+    equipment_rows = sorted_query.offset(offset).limit(per_page).all()
     results = []
     for eq in equipment_rows:
         # Aggregate monthly usage for the trailing 12-month window
@@ -92,6 +148,15 @@ def list_equipment(site_id, end_year, end_month, page=1, per_page=25):
         data['daily_avg_kwh'] = daily_avg_kwh
         data['daily_max_kwh'] = daily_max_kwh
         results.append(data)
+    if python_sort:
+        def _sort_key(item):
+            val = item.get(python_sort)
+            if val is None:
+                return (1, '')
+            if isinstance(val, (int, float)):
+                return (0, val) if sort_asc else (0, val)
+            return (0, str(val))
+        results.sort(key=_sort_key, reverse=not sort_asc)
     payload = {
         'items': results,
         'meta': {
@@ -143,12 +208,7 @@ def get_equipment(equipment_id):
     ).filter(EquipmentUsage.equipment_id == eq.id).scalar()
     data = eq.to_dict()
     # Include the department's district so the frontend can check FOM permissions
-    if eq.department_id:
-        from ..models import Department
-        dept = Department.query.filter_by(department_id=eq.department_id).first()
-        data['department_district'] = dept.district if dept else None
-    else:
-        data['department_district'] = None
+    data['department_district'] = _resolve_department_district(eq.department_id)
     if latest_ordinal is not None:
         end_ordinal   = latest_ordinal
         start_ordinal = end_ordinal - 11

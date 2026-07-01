@@ -19,6 +19,7 @@ role checks are completely bypassed so the app works without any OIDC setup.
 
 import functools
 import logging
+import re
 import time
 from typing import Optional
 
@@ -27,6 +28,7 @@ import requests
 from flask import current_app, g, jsonify, request
 
 _log = logging.getLogger(__name__)
+_DEPT_CODE_RE = re.compile(r'^\s*(\d{2})-?(\d{4})\s*$')
 
 
 # ── JWKS key cache (in-memory) ──────────────────────────────────────
@@ -231,10 +233,19 @@ def can_edit_vehicle(vehicle_id: int) -> bool:
         eq = Equipment.query.get(vehicle_id)
         if eq is None or not eq.department_id:
             return False
-        dept = Department.query.filter_by(department_id=eq.department_id).first()
-        if dept is None:
-            return False
-        return dept.district == role_row.district
+        for token in str(eq.department_id).split(','):
+            token = token.strip()
+            if not token:
+                continue
+            match = _DEPT_CODE_RE.match(token)
+            if not match:
+                continue
+            district = int(match.group(1))
+            unit = int(match.group(2))
+            dept = Department.query.filter_by(district=district, unit=unit).first()
+            if dept is not None and dept.district == role_row.district:
+                return True
+        return False
 
     return False
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useCallback } from "react";
 import { getServices, createService, updateService, deleteService } from "../api";
 
 const ServicesSection = ({ siteId, canEdit = false }) => {
@@ -7,18 +7,17 @@ const ServicesSection = ({ siteId, canEdit = false }) => {
     const [editing, setEditing] = useState(null); // service id being edited, or 'new'
     const [formData, setFormData] = useState({});
 
-    const loadServices = () => {
+    const loadServices = useCallback(() => {
         setLoading(true);
         getServices(siteId)
             .then(res => setServices(res.data || []))
             .catch(err => console.error("Error loading services:", err))
             .finally(() => setLoading(false));
-    };
+    }, [siteId]);
     
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     useEffect(() => {
         loadServices();
-    }, [siteId]);
+    }, [loadServices]);
 
     const handleAdd = () => {
         setEditing('new');

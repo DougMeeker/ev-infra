@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo, useRef, useCallback } from 'react';
+import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { getSites } from '../api';
 
 /**
@@ -37,9 +37,7 @@ export default function SiteSelector({
         }
     }, []);
 
-    // Create a stable string representation of excludeSiteIds for the dependency
-    const excludeIdsKey = useMemo(() => JSON.stringify(excludeSiteIds), [excludeSiteIds.join(',')]);
-
+    const excludeKey = excludeSiteIds.join(',');
     useEffect(() => {
         setLoading(true);
         getSites()
@@ -56,7 +54,7 @@ export default function SiteSelector({
                 setSites([]);
             })
             .finally(() => setLoading(false));
-    }, [excludeIdsKey]); // Use the stable key instead of the array
+    }, [excludeKey]); // re-run only when the actual IDs change, not on every render
 
     const filteredSites = sites.filter(site => {
         if (!search) return true;

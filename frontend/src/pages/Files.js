@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { listFiles, assignFileSites, deleteFile, updateFile, fileDownloadUrl, fileViewUrl } from '../api';
 import SiteMultiSelect from '../components/SiteMultiSelect';
@@ -12,14 +12,13 @@ const FilesPage = () => {
   const [selectedFile, setSelectedFile] = useState(null);
   const [selectedSiteIds, setSelectedSiteIds] = useState([]);
 
-  const loadFiles = () => {
+  const loadFiles = useCallback(() => {
     listFiles({ q })
       .then(res => setFiles(res.data || []))
       .catch(err => console.error('Error listing files', err));
-  };
+  }, [q]);
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { loadFiles(); }, [q]);
+  useEffect(() => { loadFiles(); }, [loadFiles]);
 
   const onAssign = async () => {
     if (!selectedFile || selectedSiteIds.length === 0) return;

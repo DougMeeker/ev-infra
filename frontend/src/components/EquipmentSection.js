@@ -13,12 +13,14 @@ const EquipmentSection = ({ siteId, canEdit = false }) => {
   const [perPage, setPerPage] = useState(25);
   const [total, setTotal] = useState(0);
   const [returned, setReturned] = useState(0);
+  const [sortKey, setSortKey] = useState(null);
+  const [sortDir, setSortDir] = useState('asc');
   // Streamlined: usage and annual/downtime edits moved to Vehicle Details page
 
   const fetchAll = useCallback(() => {
     setLoading(true);
     Promise.all([
-      getEquipment(siteId, { page, perPage }),
+      getEquipment(siteId, { page, perPage, sortBy: sortKey, sortDir }),
       getEquipmentEnergy(siteId)
     ])
       .then(([eqRes, energyRes]) => {
@@ -34,7 +36,7 @@ const EquipmentSection = ({ siteId, canEdit = false }) => {
       })
       .catch(err => console.error('Error loading equipment', err))
       .finally(() => setLoading(false));
-  }, [siteId, page, perPage]);
+  }, [siteId, page, perPage, sortKey, sortDir]);
 
   useEffect(() => { fetchAll(); }, [fetchAll]);
 
@@ -52,6 +54,14 @@ const EquipmentSection = ({ siteId, canEdit = false }) => {
     createEquipment(siteId, payload)
       .then(() => { setNewEq({ mc_code: '', equipment_id: '', department_id: '', annual_miles: '', driving_hours: '' }); fetchAll(); })
       .catch(err => { console.error('Failed to create equipment', err); alert('Create failed'); });
+  };
+
+  const handleSort = (key) => {
+    setSortKey(prev => {
+      if (prev === key) { setSortDir(d => d === 'asc' ? 'desc' : 'asc'); return key; }
+      setSortDir('asc');
+      return key;
+    });
   };
 
   // Streamlined: usage edits handled in Vehicle Details
@@ -98,16 +108,14 @@ const EquipmentSection = ({ siteId, canEdit = false }) => {
         <table className="table">
           <thead>
             <tr>
-              <th style={{ borderBottom: '1px solid #ddd' }}>Identifier</th>
-              <th style={{ borderBottom: '1px solid #ddd' }}>MC Code</th>
-              <th style={{ borderBottom: '1px solid #ddd' }}>Description</th>
-              <th style={{ borderBottom: '1px solid #ddd' }}>Department</th>
-              <th style={{ borderBottom: '1px solid #ddd' }}>Miles ({displayLabel ?? '—'})</th>
-              <th style={{ borderBottom: '1px solid #ddd' }}>Energy/mi</th>
-              <th style={{ borderBottom: '1px solid #ddd' }}>Miles Source</th>
-              <th style={{ borderBottom: '1px solid #ddd' }}>Daily Avg kWh</th>
-              <th style={{ borderBottom: '1px solid #ddd' }} title="Max daily energy in any month (sum across vehicles)">Daily Max kWh <span className="badge">Max</span></th>
-              <th style={{ borderBottom: '1px solid #ddd' }}>Avg kW</th>
+              {[['equipment_id','Identifier'],['mc_code','MC Code'],['description','Description'],['department_id','Department'],['last_year_miles',`Miles (${displayLabel ?? '—'})`],['energy_per_mile','Energy/mi'],['miles_source','Miles Source'],['daily_avg_kwh','Daily Avg kWh'],['daily_max_kwh','Daily Max kWh'],['avg_power_kw','Avg kW']].map(([key, label]) => (
+                <th key={key} style={{ borderBottom: '1px solid #ddd', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}
+                  title={key === 'daily_max_kwh' ? 'Max daily energy observed across months' : undefined}
+                  onClick={() => handleSort(key)}>
+                  {label}{key === 'daily_max_kwh' && <> <span className="badge">Max</span></>}
+                  {' '}{sortKey === key ? (sortDir === 'asc' ? '▲' : '▼') : <span style={{ opacity: 0.3 }}>▲</span>}
+                </th>
+              ))}
               <th style={{ borderBottom: '1px solid #ddd' }}>Details</th>
             </tr>
           </thead>

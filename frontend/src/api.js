@@ -137,11 +137,13 @@ export const getSitesForMap = (projectId = null, includeCapacity = false) => {
 };
 
 // Equipment endpoints
-export const getEquipment = (siteId, { year, page = 1, perPage = 25 } = {}) => {
+export const getEquipment = (siteId, { year, page = 1, perPage = 25, sortBy, sortDir } = {}) => {
 	const params = new URLSearchParams();
 	if (year) params.append('year', String(year));
 	if (page != null) params.append('page', String(page));
 	if (perPage != null) params.append('per_page', String(perPage));
+	if (sortBy) params.append('sort_by', sortBy);
+	if (sortDir) params.append('sort_dir', sortDir);
 	return axios.get(`${API_BASE_URL}/sites/${siteId}/equipment?${params.toString()}`);
 };
 export const createEquipment = (siteId, payload) => axios.post(`${API_BASE_URL}/sites/${siteId}/equipment`, payload);

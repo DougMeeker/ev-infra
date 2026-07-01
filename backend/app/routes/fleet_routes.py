@@ -1,4 +1,4 @@
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, current_app
 from ..extensions import db
 from ..models import Site, Equipment, EquipmentCatalog, Department
 from ..services.utilization_service import import_utilization
@@ -6,6 +6,7 @@ import csv
 import os
 import math
 import sqlalchemy as sa
+from sqlalchemy.orm import joinedload
 
 fleet_bp = Blueprint("fleet", __name__)
 
@@ -35,8 +36,9 @@ def _site_has_department(site: Site, dept_id: str) -> bool:
     return False
 
 
-def find_best_site(dept_name: str, district: str, lat: float, lon: float, dept_id: str = None):
-    sites = Site.query.filter_by(is_deleted=False).all()
+def find_best_site(dept_name: str, district: str, lat: float, lon: float, dept_id: str = None, sites: list = None):
+    if sites is None:
+        sites = Site.query.filter_by(is_deleted=False).options(joinedload(Site.departments)).all()
     best = None
     confidence = 0.0
 
@@ -306,6 +308,270 @@ def import_fleet():
         'skipped': skipped,
         'errors': errors[:25]
     }, 200
+
+
+def _parse_four_header(header_row):
+    """
+    Parse the FOUR report header row into:
+      - col: dict of uppercase-normalised name -> column index (for metadata)
+      - month_groups: list of (yi, mi, di, mli, hi) index tuples for each period block
+    """
+    import re as _re
+    norm_h = [_re.sub(r"\s+", " ", h.strip().upper()) for h in header_row]
+    col = {name: i for i, name in enumerate(norm_h)}
+
+    def _matches(a, b):
+        return a == b or a.replace(" ", "") == b.replace(" ", "")
+
+    target = ["YEAR", "MONTH", "GPS DAYS USED", "GPS MILES", "GPS ENG HRS"]
+    groups = []
+    i = 4  # skip EQID, DIST, DEPT ID, MC
+    while i + 4 < len(norm_h):
+        if all(_matches(norm_h[i + k], target[k]) for k in range(5)):
+            groups.append((i, i + 1, i + 2, i + 3, i + 4))
+            i += 5
+        else:
+            i += 1
+    return col, groups
+
+
+def _pf(v):
+    """Parse a CSV cell to float, returning None if blank/non-numeric."""
+    s = str(v).strip() if v is not None else ""
+    if not s or s.upper() in ("NA", "N/A"):
+        return None
+    try:
+        return float(s)
+    except (ValueError, TypeError):
+        return None
+
+
+@fleet_bp.route("/four/import", methods=["POST"])
+def import_four_report():
+    """Import a FOUR report CSV (e.g. JANUARY_2026_FOUR_REPORT.csv) into the Equipment table.
+
+    Accepts multipart/form-data with field name 'file'.
+    Processes EQID/DIST/DEPT ID/MC for equipment assignment and all 12 monthly
+    GPS blocks (DAYS USED, MILES, ENG HRS) for usage upserts.
+
+    Site assignment uses:
+      Rule 0 — department code match via the departments table  (conf 0.99)
+      Rule 3 — district number matches site name/city            (conf 0.60)
+
+    Query params:
+      - min_confidence: float, default 0.0
+      - dry_run: 1/true/yes to preview without writing (default: false)
+      - overwrite_dept: 1/true/yes to replace department_id with FOUR report value (default: false, appends)
+    """
+    if 'file' not in request.files:
+        return {"error": "No file provided (field 'file')"}, 400
+
+    try:
+        min_conf = float(request.args.get('min_confidence', 0) or 0)
+    except Exception:
+        min_conf = 0.0
+
+    dry_run_raw = request.args.get('dry_run', 'false')
+    dry_run = str(dry_run_raw).lower() in ('1', 'true', 'yes', 'y')
+    overwrite_dept = str(request.args.get('overwrite_dept', 'false')).lower() in ('1', 'true', 'yes', 'y')
+
+    import io
+    file_storage = request.files['file']
+    stream = io.StringIO(file_storage.stream.read().decode('utf-8-sig'), newline=None)
+
+    added = 0
+    updated = 0
+    skipped = 0
+    usage_upserted = 0
+    errors = []
+    preview = []
+
+    # Pre-load all sites with departments once — avoids one DB round-trip per row
+    all_sites = Site.query.filter_by(is_deleted=False).options(joinedload(Site.departments)).all()
+
+    raw_reader = csv.reader(stream)
+    try:
+        header_row = next(raw_reader)
+    except StopIteration:
+        return {"error": "Empty file"}, 400
+
+    col, month_groups = _parse_four_header(header_row)
+    rows_list = list(raw_reader)
+    total = len(rows_list)
+    usage_rows = []  # (equipment_pk, year, month, days, miles, hours) collected for bulk upsert
+    current_app.logger.info("[four/import] Starting: %d rows, dry_run=%s, sites loaded: %d, month_groups=%d", total, dry_run, len(all_sites), len(month_groups))
+    for idx, raw_row in enumerate(rows_list):
+        if idx > 0 and idx % 500 == 0:
+            current_app.logger.info(
+                "[four/import] Progress: %d/%d rows — added=%d updated=%d skipped=%d",
+                idx, total, added, updated, skipped,
+            )
+        try:
+            def _cell(name):
+                i = col.get(name)
+                return raw_row[i].strip() if i is not None and i < len(raw_row) else ''
+
+            raw_eq_id = _cell('EQID')
+            try:
+                eq_id = int(raw_eq_id) if raw_eq_id else None
+            except Exception:
+                eq_id = None
+
+            mc_code  = _cell('MC')
+            dept_id  = _cell('DEPT ID')
+            district = _cell('DIST')
+
+            if eq_id is None:
+                skipped += 1
+                continue
+            if not mc_code:
+                errors.append({'row': idx, 'error': 'Missing MC code', 'equipment_id': eq_id})
+                skipped += 1
+                continue
+
+            # Resolve catalog entry (allow leading zeros)
+            catalog = EquipmentCatalog.query.get(mc_code)
+            if not catalog:
+                alt = normalize_mc_code(mc_code)
+                if alt and alt != mc_code:
+                    catalog = EquipmentCatalog.query.get(alt)
+            if not catalog:
+                errors.append({'row': idx, 'error': f'MC code {mc_code} not in catalog', 'equipment_id': eq_id})
+                skipped += 1
+                continue
+
+            # FOUR report has no lat/lon or dept name — Rule 0 (dept code) then Rule 3 (district)
+            site, conf = find_best_site('', district, None, None, dept_id, sites=all_sites)
+            site_matched = site is not None and conf >= min_conf
+
+            if not site_matched:
+                errors.append({
+                    'row': idx, 'error': 'No site match above confidence threshold',
+                    'equipment_id': eq_id, 'dept_id': dept_id,
+                    'district': district, 'confidence': round(conf or 0, 3)
+                })
+
+            canonical_mc = catalog.mc_code if catalog else mc_code
+
+            if dry_run:
+                entry = {
+                    'equipment_id': eq_id,
+                    'mc_code': canonical_mc,
+                    'dept_id': dept_id or None,
+                    'district': district or None,
+                    'confidence': round(conf or 0, 3),
+                }
+                if site_matched:
+                    entry['matched_site_id'] = site.id
+                    entry['matched_site_name'] = site.name
+                preview.append(entry)
+                continue
+
+            existing = Equipment.query.filter_by(equipment_id=eq_id).order_by(Equipment.id).first()
+            if existing:
+                # Always update department_id from FOUR report (authoritative)
+                if dept_id:
+                    if overwrite_dept:
+                        existing.department_id = dept_id
+                    else:
+                        current = (existing.department_id or '').strip()
+                        tokens = [t.strip() for t in current.split(',') if t.strip()]
+                        if dept_id not in tokens:
+                            tokens.append(dept_id)
+                        existing.department_id = ','.join(tokens) if tokens else None
+                # Only update site if confidence threshold met
+                if site_matched:
+                    existing.site_id = site.id
+                    existing.mc_code = canonical_mc
+                updated += 1
+                eq_pk = existing.id
+            else:
+                if site_matched:
+                    new_eq = Equipment(
+                        site_id=site.id,
+                        mc_code=canonical_mc,
+                        equipment_id=eq_id,
+                        department_id=(dept_id or None),
+                    )
+                    db.session.add(new_eq)
+                    db.session.flush()  # populate new_eq.id
+                    eq_pk = new_eq.id
+                    added += 1
+                else:
+                    skipped += 1
+                    continue
+                    eq_pk = None
+
+            # Collect usage rows for all month blocks
+            if eq_pk is not None:
+                for (yi, mi, di, mli, hi) in month_groups:
+                    year  = _pf(raw_row[yi]  if yi  < len(raw_row) else None)
+                    month = _pf(raw_row[mi]  if mi  < len(raw_row) else None)
+                    if year is None or month is None:
+                        continue
+                    days  = _pf(raw_row[di]  if di  < len(raw_row) else None)
+                    miles = _pf(raw_row[mli] if mli < len(raw_row) else None)
+                    hours = _pf(raw_row[hi]  if hi  < len(raw_row) else None)
+                    if days is None and miles is None and hours is None:
+                        continue
+                    usage_rows.append((eq_pk, int(year), int(month), days, miles, hours))
+
+        except Exception as e:
+            errors.append({'row': idx, 'error': str(e)})
+            skipped += 1
+
+    current_app.logger.info(
+        "[four/import] Done: %d rows total — added=%d updated=%d skipped=%d usage_rows=%d errors=%d dry_run=%s",
+        total, added, updated, skipped, len(usage_rows), len(errors), dry_run,
+    )
+
+    if dry_run:
+        return jsonify({
+            'dry_run': True,
+            'count': len(preview),
+            'skipped': skipped,
+            'errors': errors[:25],
+            'preview': preview,
+        }), 200
+
+    try:
+        db.session.commit()
+    except Exception as e:
+        db.session.rollback()
+        return {"error": f"Failed to import FOUR report: {e}"}, 500
+
+    # Bulk upsert usage rows
+    if usage_rows:
+        try:
+            upsert_sql = sa.text("""
+                INSERT INTO equipment_usage (equipment_id, year, month, days_utilized, miles, driving_hours)
+                VALUES (:eq_pk, :year, :month, :days, :miles, :hours)
+                ON CONFLICT (equipment_id, year, month) DO UPDATE SET
+                    days_utilized  = EXCLUDED.days_utilized,
+                    miles          = EXCLUDED.miles,
+                    driving_hours  = EXCLUDED.driving_hours,
+                    updated_at     = NOW()
+            """)
+            for eq_pk, year, month, days, miles, hours in usage_rows:
+                db.session.execute(upsert_sql, {
+                    'eq_pk': eq_pk, 'year': year, 'month': month,
+                    'days': days, 'miles': miles, 'hours': hours,
+                })
+            db.session.commit()
+            usage_upserted = len(usage_rows)
+        except Exception as e:
+            db.session.rollback()
+            current_app.logger.warning("[four/import] Usage upsert failed: %s", e)
+
+    return jsonify({
+        'dry_run': False,
+        'message': 'FOUR report imported',
+        'added': added,
+        'updated': updated,
+        'skipped': skipped,
+        'usage_upserted': usage_upserted,
+        'errors': errors[:25],
+    }), 200
 
 
 @fleet_bp.route("/usage/import", methods=["POST"])

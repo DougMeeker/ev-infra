@@ -3,6 +3,7 @@ import { getAggregateMetrics, getProjects, getLatestProjectStatuses, getSitesFor
 import { Link, useSearchParams } from "react-router-dom";
 import MapView from "../components/MapView";
 import StatusLegend from "../components/StatusLegend";
+import StatewideReadinessSection from "../components/StatewideReadinessSection";
 import { ratioFrom, getStatusShade } from "../utils/statusShading";
 
 const Home = () => {
@@ -232,6 +233,20 @@ const Home = () => {
           project={projects.find(p => String(p.id) === String(selectedProjectId)) || null}
           colorMode={markerColorMode}
         />
+      </div>
+
+      <div className="card">
+        <h2 style={{ marginTop: 0, marginBottom: 12 }}>Statewide Charging Readiness</h2>
+        <div className="form-grid">
+          <StatewideReadinessSection
+            hours={8}
+            description="* 8-hour scenario reflects statewide overnight charging demand coverage."
+          />
+          <StatewideReadinessSection
+            hours={2}
+            description="* 2-hour scenario reflects statewide fast-charging demand coverage."
+          />
+        </div>
       </div>
 
       {/* Priority Widgets */}

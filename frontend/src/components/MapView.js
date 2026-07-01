@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { MapContainer, TileLayer, Marker, Popup, useMapEvents, useMap } from "react-leaflet";
 import { useNavigate } from "react-router-dom";
@@ -58,7 +58,6 @@ const ClickHandler = ({ onMapClick }) => {
 
 const FocusHelper = ({ focusSite, onClearFocus }) => {
   const map = useMap();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (focusSite && focusSite.latitude && focusSite.longitude) {
       map.flyTo([focusSite.latitude, focusSite.longitude], 13, { duration: 0.75 });
@@ -70,7 +69,7 @@ const FocusHelper = ({ focusSite, onClearFocus }) => {
         return () => clearTimeout(t);
       }
     }
-  }, [focusSite, map]);
+  }, [focusSite, map, onClearFocus]);
   return null;
 };
 
@@ -79,7 +78,7 @@ const LocationButton = () => {
   const [locating, setLocating] = useState(false);
   const [error, setError] = useState(null);
 
-  const handleLocationRequest = async () => {
+  const handleLocationRequest = useCallback(async () => {
     setLocating(true);
     setError(null);
 
@@ -139,7 +138,7 @@ const LocationButton = () => {
         maximumAge: 60000
       }
     );
-  };
+  }, [map]);
 
   useEffect(() => {
     const locationControl = L.DomUtil.create('div', 'leaflet-bar leaflet-control leaflet-control-custom location-control');
@@ -172,7 +171,7 @@ const LocationButton = () => {
         // Control already removed
       }
     };
-  }, [map]);
+  }, [map, handleLocationRequest]);
 
   // Show error notification if any
   useEffect(() => {
@@ -220,7 +219,6 @@ const LayerSelectorControl = ({ selectedLayer, onLayerChange }) => {
       try { map.removeControl(control); } catch (e) { /* already removed */ }
       setPortalContainer(null);
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map]);
 
   if (!portalContainer) return null;

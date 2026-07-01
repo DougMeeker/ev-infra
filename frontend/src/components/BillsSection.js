@@ -119,11 +119,11 @@ export default function BillsSection({ siteId, onTotalsChange, canEdit = false }
     }
   };
 
-  const getService = (serviceId) => {
+  const getService = useCallback((serviceId) => {
     const service = services.find(s => s.id === serviceId);
     if (!service) return `Service #${serviceId}`;
     return service;
-  };
+  }, [services]);
 
   // Handle column sorting
   const handleSort = (column) => {
@@ -178,7 +178,7 @@ export default function BillsSection({ siteId, onTotalsChange, canEdit = false }
     });
 
     return sorted;
-  }, [bills, sortColumn, sortDirection, services]);
+  }, [bills, sortColumn, sortDirection, getService]);
 
   // Render sort indicator
   const SortIndicator = ({ column }) => {

@@ -345,10 +345,9 @@ export default function ProjectsManager() {
   // Sync selectedSiteId from URL params
   useEffect(() => {
     const siteIdParam = searchParams.get('siteId');
-    if (siteIdParam && siteIdParam !== selectedSiteId) {
-      setSelectedSiteId(siteIdParam);
+    if (siteIdParam) {
+      setSelectedSiteId(prev => prev !== siteIdParam ? siteIdParam : prev);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
 
   const totalPages = useMemo(() => {

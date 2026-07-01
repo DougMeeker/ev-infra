@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { getSiteFiles, uploadFile, unassignFileSite, updateFile, fileDownloadUrl, fileViewUrl } from '../api';
 import heic2any from 'heic2any';
 
@@ -40,14 +40,13 @@ const FilesSection = ({ siteId, canEdit = false }) => {
     }
   };
 
-  const loadFiles = () => {
+  const loadFiles = useCallback(() => {
     getSiteFiles(siteId)
       .then(res => setFiles(res.data || []))
       .catch(err => console.error('Error loading files', err));
-  };
+  }, [siteId]);
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { loadFiles(); }, [siteId]);
+  useEffect(() => { loadFiles(); }, [loadFiles]);
 
   const onUpload = async (e) => {
     e.preventDefault();

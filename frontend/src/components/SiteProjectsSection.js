@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { getSiteProjects, removeSiteFromProject, reassignProjectSite } from '../api';
 import { useNavigate } from 'react-router-dom';
 import SiteSelector from './SiteSelector';
@@ -10,7 +10,7 @@ export default function SiteProjectsSection({ siteId, canEdit = false }) {
     const [selectedSiteId, setSelectedSiteId] = useState(null);
     const navigate = useNavigate();
 
-    const loadProjects = () => {
+    const loadProjects = useCallback(() => {
         setLoading(true);
         getSiteProjects(siteId)
             .then(res => {
@@ -18,12 +18,11 @@ export default function SiteProjectsSection({ siteId, canEdit = false }) {
             })
             .catch(err => console.error('Error fetching site projects:', err))
             .finally(() => setLoading(false));
-    };
+    }, [siteId]);
 
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     useEffect(() => {
         loadProjects();
-    }, [siteId]);
+    }, [loadProjects]);
 
     const handleRemoveProject = async (projectId, projectName) => {
         if (!window.confirm(`Remove "${projectName}" from this site? This will not delete the project, only unassign it from this site.`)) {

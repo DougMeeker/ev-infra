@@ -55,7 +55,11 @@ def list_equipment(site_id):
         page = 1
     if per_page is None or per_page <= 0:
         per_page = 25
-    return svc_list_equipment(site_id, end_year, end_month, page=page, per_page=per_page)
+    sort_by = request.args.get('sort_by') or None
+    sort_dir = request.args.get('sort_dir', 'asc')
+    if sort_dir not in ('asc', 'desc'):
+        sort_dir = 'asc'
+    return svc_list_equipment(site_id, end_year, end_month, page=page, per_page=per_page, sort_by=sort_by, sort_dir=sort_dir)
 
 
 @site_bp.route("/<int:site_id>/equipment", methods=["POST"])
