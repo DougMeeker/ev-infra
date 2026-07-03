@@ -6,6 +6,9 @@
  *   REACT_APP_OIDC_CLIENT_ID    – Client ID registered with the OIDC provider
  *   REACT_APP_OIDC_REDIRECT_URI – Redirect URI after login (defaults to window.location.origin)
  *   REACT_APP_OIDC_SCOPE        – Space-separated scopes (defaults to "openid profile email")
+ *   REACT_APP_OIDC_METADATA_URL – Optional explicit URL for OIDC discovery metadata
+ *   REACT_APP_OIDC_FETCH_CREDENTIALS – Optional fetch credentials policy for OIDC HTTP calls
+ *                                       (omit | same-origin | include, defaults to omit)
  *
  * When REACT_APP_OIDC_AUTHORITY or REACT_APP_OIDC_CLIENT_ID is not set, auth
  * is disabled and the app renders without requiring login (useful for local dev).
@@ -19,14 +22,25 @@ export const AUTH_ENABLED = Boolean(
 );
 
 const authority = process.env.REACT_APP_OIDC_AUTHORITY || "";
+const metadataUrl = process.env.REACT_APP_OIDC_METADATA_URL || "";
+
+const getFetchRequestCredentials = () => {
+	const raw = (process.env.REACT_APP_OIDC_FETCH_CREDENTIALS || "omit").toLowerCase();
+	if (raw === "same-origin" || raw === "include" || raw === "omit") return raw;
+	return "omit";
+};
 
 export const oidcConfig = {
 	authority,
+	...(metadataUrl ? { metadataUrl } : {}),
 	client_id: process.env.REACT_APP_OIDC_CLIENT_ID || "",
 	redirect_uri: process.env.REACT_APP_OIDC_REDIRECT_URI || window.location.origin,
 	post_logout_redirect_uri: window.location.origin,
 	scope: process.env.REACT_APP_OIDC_SCOPE || "openid profile email",
 	response_type: "code",
+	// Avoid sending app cookies to OIDC metadata/token/userinfo endpoints.
+	// This helps prevent 431 "Request Header Fields Too Large" behind reverse proxies.
+	fetchRequestCredentials: getFetchRequestCredentials(),
 	// Store tokens in sessionStorage (cleared when the tab closes)
 	userStore: new WebStorageStateStore({ store: window.sessionStorage }),
 };

@@ -105,10 +105,16 @@ const VehiclesManager = () => {
           </div>
           <div className="form-group" >
             <label>MC Code</label>
-            <select className="input" value={mcCode} onChange={e => { setMcCode(e.target.value); setPage(1); }}>
-              <option value="">All MCs</option>
+            <input
+              className="input"
+              list="mc-code-options"
+              placeholder="All MCs"
+              value={mcCode}
+              onChange={e => { setMcCode(e.target.value); setPage(1); }}
+            />
+            <datalist id="mc-code-options">
               {catalog.map(c => (<option key={c.mc_code} value={c.mc_code}>{padMC(c.mc_code)} - {c.description || ''}</option>))}
-            </select>
+            </datalist>
           </div>
           <button className="btn btn-secondary" onClick={resetFilters}>Reset</button>
         </div>
@@ -129,10 +135,13 @@ const VehiclesManager = () => {
           </div>
           <div>
             <label style={{ display: 'block', marginBottom: '4px', fontSize: '0.85rem', fontWeight: '500' }}>MC Code</label>
-            <select className="input" value={mcCode} onChange={e => setMcCode(e.target.value)}>
-              <option value="">Select MC Code</option>
-              {catalog.map(c => (<option key={c.mc_code} value={c.mc_code}>{padMC(c.mc_code)} - {c.description || ''}</option>))}
-            </select>
+            <input
+              className="input"
+              list="mc-code-options"
+              placeholder="Select MC Code"
+              value={mcCode}
+              onChange={e => setMcCode(e.target.value)}
+            />
           </div>
           <button className="btn" disabled={creating || !siteId || !mcCode} onClick={doCreate}>{creating ? 'Creating...' : 'Create'}</button>
         </div>
@@ -169,12 +178,15 @@ const VehiclesManager = () => {
                     </td>
                     <td>
                       {editing ? (
-                        <select className="input" value={e.mc_code || ''} onChange={ev => {
-                          const v = ev.target.value;
-                          setItems(prev => prev.map(x => x.id === e.id ? { ...x, mc_code: v } : x));
-                        }}>
-                          {catalog.map(c => (<option key={c.mc_code} value={c.mc_code}>{padMC(c.mc_code)}</option>))}
-                        </select>
+                        <input
+                          className="input"
+                          list="mc-code-options"
+                          value={e.mc_code || ''}
+                          onChange={ev => {
+                            const v = ev.target.value;
+                            setItems(prev => prev.map(x => x.id === e.id ? { ...x, mc_code: v } : x));
+                          }}
+                        />
                       ) : (padMC(e.mc_code) || '—')}
                     </td>
                     <td>{e.catalog && e.catalog.category ? e.catalog.category.code : '—'}</td>

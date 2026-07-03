@@ -12,6 +12,9 @@
  *   useAuth()            – hook returning { isAuthenticated, user, login, logout, getToken }
  *   <RequireAuth>        – component that gates its children behind authentication
  *   <RequireRole>        – component that gates children behind one or more roles
+ *
+ * Optional env:
+ *   REACT_APP_OIDC_FORCE_PROMPT_LOGIN=true to always send prompt=login on signinRedirect.
  */
 
 import React, { createContext, useContext, useCallback, useMemo, useState, useEffect } from "react";
@@ -35,17 +38,18 @@ export function useAuth() {
 
 function OidcAuthInner({ children }) {
 	const oidc = useOidcAuth();
+	const forcePromptLogin = String(process.env.REACT_APP_OIDC_FORCE_PROMPT_LOGIN || "").toLowerCase() === "true";
 
 	const login = useCallback(() => {
-		// prompt:'login' forces Authelia to show the login form even if a
-		// server-side session cookie is still valid (Authelia does not support
-		// RP-initiated logout / end_session_endpoint in this version).
-		oidc.signinRedirect({ prompt: 'login' }).catch((err) => console.error("Login failed", err));
-	}, [oidc]);
+		// Keep prompt optional. Forcing prompt=login increases URL size and is not
+		// required for most providers when local tokens are already cleared.
+		const args = forcePromptLogin ? { prompt: "login" } : undefined;
+		oidc.signinRedirect(args).catch((err) => console.error("Login failed", err));
+	}, [oidc, forcePromptLogin]);
 
 	const logout = useCallback(async () => {
 		// Authelia has no end_session_endpoint; just clear the local token.
-		// The next sign-in uses prompt:'login' to force re-authentication.
+		// If forced re-auth is required, set REACT_APP_OIDC_FORCE_PROMPT_LOGIN=true.
 		await oidc.removeUser();
 	}, [oidc]);
 
@@ -112,9 +116,19 @@ function OidcAuthInner({ children }) {
 
 	if (oidc.error) {
 		console.error("OIDC error:", oidc.error);
+		const message = String(oidc.error?.message || "");
+		const isDiscoveryContentTypeError = message.includes("Invalid response Content-Type");
+		const isHeaderTooLarge = message.includes("431") || message.includes("Request Header Fields Too Large");
 		return (
 			<div style={{ padding: "2rem", textAlign: "center", color: "red" }}>
 				<p>Authentication error: {oidc.error.message}</p>
+				{(isDiscoveryContentTypeError || isHeaderTooLarge) && (
+					<p style={{ color: "#333", maxWidth: 700, margin: "0.5rem auto 1rem" }}>
+						OIDC discovery failed. This is often caused by proxy/cookie header limits. Configure
+						 <code>REACT_APP_OIDC_FETCH_CREDENTIALS=omit</code> and optionally set
+						 <code>REACT_APP_OIDC_METADATA_URL</code> to a direct OpenID metadata URL.
+					</p>
+				)}
 				<button onClick={() => oidc.removeUser().then(() => oidc.signinRedirect())}>
 					Try again
 				</button>
