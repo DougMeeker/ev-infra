@@ -457,7 +457,7 @@ const MapView = ({ sites = [], focusSiteId, onClearFocus, enableAddSites, select
                     <div><span className="popup-label">Location:</span> {details.address ? `${details.address}${details.city ? ', '+details.city : ''}` : (details.city || '—')}</div>
                     {selectedProjectId && (
                       <div style={{ marginTop:6 }}>
-                        <button className="btn btn-link" style={{ padding:0 }} onClick={() => navigate(`/projects/${selectedProjectId}/status/${site.id}`)}>
+                        <button className="btn btn-link" style={{ padding:0 }} onClick={() => navigate(`/project/${selectedProjectId}/?siteId=${site.id}`)}>
                           <span style={badgeStyle} title={status && status.status_date ? `As of ${new Date(status.status_date).toLocaleDateString()}` : ''}>{badgeText}</span>
                         </button>
                       </div>

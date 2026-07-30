@@ -400,7 +400,7 @@ const Home = () => {
                       };
                       const badgeText = ratio === null ? 'No Status' : `Step ${status.current_step}`;
                       return (
-                        <Link to={`/status/${selectedProjectId}/${row.site_id}`} style={{ textDecoration:'none' }}>
+                        <Link to={`/project/${selectedProjectId}/?siteId=${row.site_id}`} style={{ textDecoration:'none' }}>
                           <span style={badgeStyle} title={status && status.status_date ? `As of ${new Date(status.status_date).toLocaleDateString()}` : ''}>{badgeText}</span>
                         </Link>
                       );
