@@ -129,6 +129,7 @@ def get_site_metrics(site_id):
 
     # Get all services for this site
     services = [s for s in site.services if not s.is_deleted]
+    vehicle_count = Equipment.query.filter_by(site_id=site_id).count()
     
     if not services:
         return jsonify({
@@ -137,6 +138,7 @@ def get_site_metrics(site_id):
             "theoretical_capacity_kw": None,
             "available_capacity_kw": None,
             "power_factor": 0.95,
+            "vehicle_count": vehicle_count,
             "services": []
         }), 200
 
@@ -210,9 +212,6 @@ def get_site_metrics(site_id):
     available_capacity_kw = None
     if has_capacity_data:
         available_capacity_kw = max(total_theoretical_capacity_kw - total_last_year_peak_kw, 0.0)
-
-    # Get vehicle/equipment count for this site
-    vehicle_count = Equipment.query.filter_by(site_id=site_id).count()
 
     result = {
         "site_id": site_id,

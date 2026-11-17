@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { MapContainer, TileLayer, Marker, Popup, useMapEvents, useMap } from "react-leaflet";
 import { useNavigate } from "react-router-dom";
 import L from "leaflet";
-import { createSite, getSite, getSiteMetrics, getChargers } from "../api";
+import { createSite, getSite, getSiteMetrics, getServices, getChargers } from "../api";
 import { ratioFrom, getStatusShade } from "../utils/statusShading";
 import "./MapView.css";
 
@@ -294,15 +294,17 @@ const MapView = ({ sites = [], focusSiteId, onClearFocus, enableAddSites, select
     
     setLoadingPopup(siteId);
     try {
-      // Fetch site info, metrics, and chargers in parallel
-      const [siteRes, metricsRes, chargersRes] = await Promise.all([
+      // Fetch site info, metrics, services, and chargers in parallel
+      const [siteRes, metricsRes, servicesRes, chargersRes] = await Promise.all([
         getSite(siteId),
         getSiteMetrics(siteId),
+        getServices(siteId),
         getChargers(siteId)
       ]);
       
       const siteData = siteRes.data;
       const metricsData = metricsRes.data;
+      const servicesData = servicesRes.data || [];
       const chargersData = chargersRes.data || [];
       
       // Merge site info with metrics
@@ -315,6 +317,7 @@ const MapView = ({ sites = [], focusSiteId, onClearFocus, enableAddSites, select
         // Get utility and meter from first service if available
         utility: metricsData.services?.[0]?.utility || null,
         meter_number: metricsData.services?.[0]?.meter_number || null,
+        services: servicesData,
         // Vehicle and charger counts
         vehicle_count: metricsData.vehicle_count || 0,
         charger_count: chargersData.length,
@@ -450,6 +453,18 @@ const MapView = ({ sites = [], focusSiteId, onClearFocus, enableAddSites, select
                     <div><span className="popup-label">Peak kW:</span> {details.bill_count === 0 ? 'Unknown (no bills)' : details.last_year_peak_kw}</div>
                     <div><span className="popup-label">Capacity kW:</span> {details.theoretical_capacity_kw ?? '—'}</div>
                     <div><span className="popup-label">Utility:</span> {details.utility || '—'}</div>
+                    <div className="popup-label" style={{ marginTop: 4 }}>Services / Meters:</div>
+                    {details.services.length ? details.services.map(service => (
+                      <div key={service.id}>
+                        {[
+                          service.utility || 'Utility not set',
+                          service.meter_number ? `Meter ${service.meter_number}` : null,
+                          service.main_breaker_amps ? `${service.main_breaker_amps} A` : null,
+                          service.voltage ? `${service.voltage} V` : null,
+                          service.phase_count ? `${service.phase_count}-phase` : null
+                        ].filter(Boolean).join(' · ')}
+                      </div>
+                    )) : <div>None configured</div>}
                     <div><span className="popup-label">Chargers:</span> {details.charger_count ?? 0}</div>
                     <div><span className="popup-label">Chargers kW:</span> {details.installed_charger_kw ?? 0}</div>
                     <div><span className="popup-label">Vehicles:</span> {details.vehicle_count ?? 0}</div>

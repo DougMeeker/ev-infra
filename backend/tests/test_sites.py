@@ -3,6 +3,7 @@ Tests for Site API endpoints.
 """
 import pytest
 import json
+from app.models import Equipment, EquipmentCatalog
 
 
 class TestSitesAPI:
@@ -118,6 +119,18 @@ class TestSitesAPI:
 
 class TestSiteMetrics:
     """Test suite for site metrics endpoint."""
+
+    def test_site_metrics_includes_vehicle_count_without_services(self, client, db_session, sample_site):
+        catalog_entry = EquipmentCatalog(mc_code='TEST', description='Test vehicle')
+        db_session.add(catalog_entry)
+        db_session.flush()
+        db_session.add(Equipment(site_id=sample_site.id, mc_code=catalog_entry.mc_code))
+        db_session.commit()
+
+        response = client.get(f'/api/sites/{sample_site.id}/metrics')
+
+        assert response.status_code == 200
+        assert json.loads(response.data)['vehicle_count'] == 1
 
     def test_get_site_metrics(self, client, sample_site, sample_service):
         """Test getting metrics for a site."""

@@ -54,7 +54,7 @@ export default function SiteSelector({
                 setSites([]);
             })
             .finally(() => setLoading(false));
-    }, [excludeKey]); // re-run only when the actual IDs change, not on every render
+    }, [excludeKey, excludeSiteIds]); // re-run only when the actual IDs change, not on every render
 
     const filteredSites = sites.filter(site => {
         if (!search) return true;
