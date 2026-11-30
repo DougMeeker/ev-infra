@@ -7,6 +7,7 @@ import ProjectsSection from '../components/ProjectsSection';
 import SitesSection from '../components/SitesSection';
 import { useSearchParams, useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../AuthProvider';
+import { buildStatusReportCsv } from '../utils/statusReport';
 import {
   getProjects,
   createProject,
@@ -71,6 +72,7 @@ export default function ProjectsManager() {
   const [statusForm, setStatusForm] = useState({ current_step: '', status_message: '', status_date: new Date().toISOString().slice(0,10), estimated_cost: '', actual_cost: '' });
   const [showStatusEditor, setShowStatusEditor] = useState(true);
   const [projectAverages, setProjectAverages] = useState({});
+  const [exportingStatusReport, setExportingStatusReport] = useState(false);
 
   const loadProjects = async () => {
     setLoadingProjects(true);
@@ -440,6 +442,38 @@ export default function ProjectsManager() {
     }
   };
 
+  const handleExportStatusReport = async () => {
+    if (!selectedProjectId) return;
+    setExportingStatusReport(true);
+    try {
+      const [{ data: latest }, { data: projectSteps }, { data: projectSiteData }] = await Promise.all([
+        getLatestProjectStatuses(selectedProjectId),
+        getProjectSteps(selectedProjectId),
+        getProjectSites(selectedProjectId, { page: 1, page_size: 99999 }),
+      ]);
+      const csv = buildStatusReportCsv(latest || [], projectSteps || [], projectSiteData?.items || []);
+      const blob = new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      const projectName = projects.find(project => String(project.id) === String(selectedProjectId))?.name || 'Project';
+      const safeProjectName = Array.from(projectName.replace(/[<>:"/\\|?*]/g, '-'))
+        .filter(character => character.charCodeAt(0) >= 32)
+        .join('')
+        .trim();
+      link.href = url;
+      link.download = `${safeProjectName || 'Project'} Status Report ${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('Error exporting status report:', err);
+      window.alert('Failed to export status report. Please try again.');
+    } finally {
+      setExportingStatusReport(false);
+    }
+  };
+
   const handleRemoveSite = async (siteId) => {
     if (!window.confirm('Remove this site from the project?')) return;
     // optimistic remove
@@ -483,9 +517,11 @@ export default function ProjectsManager() {
     setSteps(prev => prev.map(s => (s.id === stepId ? { ...s, ...changes } : s)));
     try {
       await updateProjectStep(selectedProjectId, stepId, changes);
+      return true;
     } catch (e) {
       const { data: stepData } = await getProjectSteps(selectedProjectId);
       setSteps(stepData);
+      return false;
     }
   };
 
@@ -592,6 +628,8 @@ export default function ProjectsManager() {
         gridRef={gridRef}
         showSitesSection={showSitesSection}
         setShowSitesSection={setShowSitesSection}
+        onExportStatusReport={handleExportStatusReport}
+        exportingStatusReport={exportingStatusReport}
         canEdit={canEdit}
       />
 

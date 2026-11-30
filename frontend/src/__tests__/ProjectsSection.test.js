@@ -131,6 +131,32 @@ describe('ProjectsSection', () => {
     expect(defaultProps.onCreateProject).toHaveBeenCalled();
   });
 
+  test('saves edited step descriptions before saving the project', async () => {
+    const handleUpdateStep = jest.fn().mockResolvedValue(true);
+    const onSaveEdit = jest.fn().mockResolvedValue(undefined);
+    render(
+      <ProjectsSection
+        {...defaultProps}
+        selectedProjectId={1}
+        editingProjectId={1}
+        steps={[{ id: 12, title: 'Planning', step_order: 1, description: 'Old description' }]}
+        handleUpdateStep={handleUpdateStep}
+        onSaveEdit={onSaveEdit}
+      />
+    );
+
+    fireEvent.change(screen.getAllByPlaceholderText('Description')[1], {
+      target: { value: 'Updated description' },
+    });
+    fireEvent.click(screen.getByText('Save Changes'));
+
+    await waitFor(() => {
+      expect(handleUpdateStep).toHaveBeenCalledWith(12, { description: 'Updated description' });
+      expect(onSaveEdit).toHaveBeenCalled();
+    });
+    expect(handleUpdateStep.mock.invocationCallOrder[0]).toBeLessThan(onSaveEdit.mock.invocationCallOrder[0]);
+  });
+
   test('displays project step count', () => {
     render(<ProjectsSection {...defaultProps} />);
     

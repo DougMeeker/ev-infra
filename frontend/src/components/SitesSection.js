@@ -33,6 +33,8 @@ export default function SitesSection({
   gridRef,
   showSitesSection,
   setShowSitesSection,
+  onExportStatusReport,
+  exportingStatusReport = false,
   canEdit = false,
 }) {
   const sps = Array.isArray(sortedProjectSites) ? sortedProjectSites : [];
@@ -44,6 +46,15 @@ export default function SitesSection({
       <div className="flex-row justify-between align-center" style={{ marginBottom: 8 }}>
         <h3 style={{ margin: 0 }}>Sites in Project ({sitesTotal})</h3>
         <div className="flex-row gap-sm">
+          {selectedProjectId && (
+            <button
+              className="btn btn-secondary"
+              onClick={onExportStatusReport}
+              disabled={exportingStatusReport}
+            >
+              {exportingStatusReport ? 'Exporting...' : 'Export Status Report'}
+            </button>
+          )}
           <button className="btn btn-secondary" onClick={() => setShowSitesSection(v => !v)}>{showSitesSection ? 'Collapse' : 'Expand'}</button>
         </div>
       </div>

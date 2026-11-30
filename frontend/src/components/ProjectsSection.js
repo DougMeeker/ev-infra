@@ -32,6 +32,55 @@ export default function ProjectsSection({
   const list = Array.isArray(projects) ? projects : [];
   const safeEdit = editProject || { name: '', description: '' };
   const safeNewProject = newProject || { name: '', description: '' };
+  const [stepEdits, setStepEdits] = React.useState({});
+
+  const updateStepEdit = (step, changes) => {
+    setStepEdits(current => ({
+      ...current,
+      [step.id]: {
+        ...(current[step.id] || {
+          title: step.title,
+          step_order: step.step_order,
+          description: step.description || '',
+        }),
+        ...changes,
+      },
+    }));
+  };
+
+  const saveProjectEdit = async (event, projectId) => {
+    event.preventDefault();
+    try {
+      for (const step of steps) {
+        const editedStep = stepEdits[step.id];
+        if (!editedStep) continue;
+
+        const changes = {};
+        if (editedStep.title !== step.title) changes.title = editedStep.title;
+        if (Number(editedStep.step_order) !== Number(step.step_order)) {
+          changes.step_order = Number(editedStep.step_order);
+        }
+        if (editedStep.description !== (step.description || '')) {
+          changes.description = editedStep.description;
+        }
+
+        if (Object.keys(changes).length > 0) {
+          const saved = await handleUpdateStep(step.id, changes);
+          if (saved === false) {
+            window.alert('Failed to save step changes. Please try again.');
+            return;
+          }
+        }
+      }
+
+      await onSaveEdit(projectId, safeEdit);
+      setStepEdits({});
+      setEditingProjectId(null);
+    } catch (error) {
+      console.error('Error saving project changes:', error);
+      window.alert('Failed to save project changes. Please try again.');
+    }
+  };
   
   return (
     <div className="card" style={{ marginBottom: 16 }}>
@@ -161,8 +210,10 @@ export default function ProjectsSection({
                     e.stopPropagation();
                     if (isEditing) {
                       setEditingProjectId(null);
+                      setStepEdits({});
                     } else {
                       setEditingProjectId(p.id);
+                      setStepEdits({});
                       onSelectProject(p.id);
                     }
                   }}
@@ -190,11 +241,7 @@ export default function ProjectsSection({
                 <div className="card" style={{ marginTop: 12, backgroundColor: '#f9f9f9' }}>
                   <h4 style={{ marginTop: 0 }}>Edit Project</h4>
                   <form
-                    onSubmit={(e) => { 
-                      e.preventDefault(); 
-                      onSaveEdit(p.id, safeEdit);
-                      setEditingProjectId(null);
-                    }}
+                    onSubmit={(e) => saveProjectEdit(e, p.id)}
                     style={{ display:'flex', flexDirection:'column', gap: 12 }}
                   >
                     <div style={{ display:'flex', gap: 12, flexWrap:'wrap' }}>
@@ -223,8 +270,10 @@ export default function ProjectsSection({
                       <h5 style={{ marginTop: 0, marginBottom: 12 }}>Project Steps ({steps.length})</h5>
                       {steps.length > 0 ? (
                         <ul style={{ listStyle:'none', padding:0, marginBottom: 12 }}>
-                          {steps.map((st) => (
-                            <li key={st.id} style={{ 
+                          {steps.map((st) => {
+                            const editedStep = stepEdits[st.id] || st;
+                            return (
+                            <li key={st.id} style={{
                               padding:'8px 12px', 
                               marginBottom: 8,
                               border:'1px solid #ddd', 
@@ -239,23 +288,23 @@ export default function ProjectsSection({
                                 <input 
                                   className="input"
                                   placeholder="Title" 
-                                  defaultValue={st.title} 
-                                  onBlur={(e)=>handleUpdateStep(st.id, { title: e.target.value })} 
+                                  value={editedStep.title || ''}
+                                  onChange={(e)=>updateStepEdit(st, { title: e.target.value })}
                                   style={{ flex: '1 1 200px' }}
                                 />
                                 <input 
                                   className="input"
                                   type="number" 
                                   placeholder="Order" 
-                                  defaultValue={st.step_order} 
-                                  onBlur={(e)=>handleUpdateStep(st.id, { step_order: Number(e.target.value) })} 
+                                  value={editedStep.step_order ?? ''}
+                                  onChange={(e)=>updateStepEdit(st, { step_order: e.target.value })}
                                   style={{ width: 90 }}
                                 />
                                 <input 
                                   className="input"
                                   placeholder="Description" 
-                                  defaultValue={st.description || ''} 
-                                  onBlur={(e)=>handleUpdateStep(st.id, { description: e.target.value })} 
+                                  value={editedStep.description || ''}
+                                  onChange={(e)=>updateStepEdit(st, { description: e.target.value })}
                                   style={{ flex: '1 1 240px' }}
                                 />
                                 <button 
@@ -268,7 +317,8 @@ export default function ProjectsSection({
                                 </button>
                               </div>
                             </li>
-                          ))}
+                            );
+                          })}
                         </ul>
                       ) : (
                         <p style={{ color: '#888', fontSize: '14px', marginBottom: 12 }}>No steps defined yet.</p>
