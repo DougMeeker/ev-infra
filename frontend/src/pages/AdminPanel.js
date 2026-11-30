@@ -371,6 +371,8 @@ export default function AdminPanel() {
             <thead>
               <tr>
                 <th style={th}>Username</th>
+                <th style={th}>First name</th>
+                <th style={th}>Last name</th>
                 <th style={th}>Role</th>
                 <th style={th}>District</th>
                 <th style={th}>Site</th>
@@ -381,6 +383,8 @@ export default function AdminPanel() {
               {roles.map((r) => (
                 <tr key={r.id}>
                   <td style={td}><code style={{ fontSize: "0.85rem" }}>{r.username}</code></td>
+                  <td style={td}>{r.first_name || "—"}</td>
+                  <td style={td}>{r.last_name || "—"}</td>
                   <td style={td}>{badge(r.role)}</td>
                   <td style={td}>{r.district != null ? r.district : "—"}</td>
                   <td style={td}>{r.site_name || (r.site_id != null ? `#${r.site_id}` : "—")}</td>
@@ -393,7 +397,7 @@ export default function AdminPanel() {
                 </tr>
               ))}
               {roles.length === 0 && (
-                <tr><td colSpan={5} style={{ ...td, textAlign: "center", color: "var(--text-secondary)" }}>No role assignments yet</td></tr>
+                <tr><td colSpan={7} style={{ ...td, textAlign: "center", color: "var(--text-secondary)" }}>No role assignments yet</td></tr>
               )}
             </tbody>
           </table>

@@ -55,6 +55,14 @@ class Config:
     # Do NOT disable in production with a valid public CA certificate.
     OIDC_SSL_VERIFY = os.getenv("OIDC_SSL_VERIFY", "true").lower() != "false"
 
+    # ── Active Directory user-name lookup ────────────────────────────
+    LDAP_LOOKUP_ENABLED = os.getenv("LDAP_LOOKUP_ENABLED", "false").lower() == "true"
+    LDAP_URL = os.getenv("LDAP_URL", "")
+    LDAP_BIND_DN = os.getenv("LDAP_BIND_DN", "")
+    LDAP_BIND_PASSWORD = os.getenv("LDAP_BIND_PASSWORD", "")
+    LDAP_BASE_DN = os.getenv("LDAP_BASE_DN", "")
+    LDAP_CONNECT_TIMEOUT = int(os.getenv("LDAP_CONNECT_TIMEOUT", "5"))
+
     # ── MCP Knowledge Base Sync ──────────────────────────────────────
     MCP_PGVECTOR_URL = os.getenv("MCP_PGVECTOR_URL", "http://127.0.0.1:8000")
     MCP_API_KEY = os.getenv("MCP_API_KEY", "")

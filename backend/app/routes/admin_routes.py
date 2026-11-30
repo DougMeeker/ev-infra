@@ -12,10 +12,11 @@ PUT    /api/admin/roles/<id>         Update a role assignment
 DELETE /api/admin/roles/<id>         Delete a role assignment
 """
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 from ..auth import require_role
 from ..extensions import db
 from ..models import UserRole, Site
+from ..services.directory_service import DirectoryLookupError, lookup_user_names
 
 admin_bp = Blueprint("admin", __name__, url_prefix="/api/admin")
 
@@ -30,7 +31,22 @@ def list_roles():
     q = UserRole.query
     if username:
         q = q.filter_by(username=username)
-    return jsonify([r.to_dict() for r in q.order_by(UserRole.username).all()])
+    rows = q.order_by(UserRole.username).all()
+    try:
+        names = lookup_user_names([row.username for row in rows])
+    except DirectoryLookupError:
+        current_app.logger.exception("Active Directory lookup failed while listing role assignments.")
+        return jsonify({"error": "Failed to retrieve user names from Active Directory."}), 503
+
+    result = []
+    for row in rows:
+        user_names = names.get(row.username.casefold(), {})
+        result.append({
+            **row.to_dict(),
+            "first_name": user_names.get("first_name") or None,
+            "last_name": user_names.get("last_name") or None,
+        })
+    return jsonify(result)
 
 
 @admin_bp.route("/roles", methods=["POST"])
