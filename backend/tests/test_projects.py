@@ -294,7 +294,7 @@ class TestProjectStatus:
         )
         
         # Get latest statuses
-        response = client.get(f'/api/projects/{sample_project_with_steps.id}/latest-statuses')
+        response = client.get(f'/api/projects/{sample_project_with_steps.id}/status/latest')
         assert response.status_code == 200
         result = json.loads(response.data)
         assert len(result) == 1

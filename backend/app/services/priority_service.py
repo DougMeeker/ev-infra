@@ -3,7 +3,8 @@
 Calculates composite priority scores and investigation urgency for all
 active sites using configurable weight profiles.
 """
-from datetime import datetime
+import math
+from datetime import datetime, timedelta
 from sqlalchemy import func, and_
 
 from ..extensions import db
@@ -106,13 +107,24 @@ def _gather_raw_values():
     for eid, sid, am, mc in equip_rows:
         equip_by_site.setdefault(sid, []).append((eid, am, mc))
 
-    # Usage fallback: aggregate last-12-month miles per equipment
-    usage_agg = (
-        db.session.query(EquipmentUsage.equipment_id, func.sum(EquipmentUsage.miles))
-        .group_by(EquipmentUsage.equipment_id)
-        .all()
-    )
-    usage_miles = {int(eid): float(m or 0) for eid, m in usage_agg}
+    # Use one statewide trailing 12-month window so annual-mile scores are
+    # comparable across sites.
+    latest_usage_ordinal = db.session.query(
+        func.max(EquipmentUsage.year * 12 + EquipmentUsage.month - 1)
+    ).scalar()
+    usage_miles = {}
+    if latest_usage_ordinal is not None:
+        start_usage_ordinal = latest_usage_ordinal - 11
+        usage_agg = (
+            db.session.query(EquipmentUsage.equipment_id, func.sum(EquipmentUsage.miles))
+            .filter(
+                EquipmentUsage.year * 12 + EquipmentUsage.month - 1 >= start_usage_ordinal,
+                EquipmentUsage.year * 12 + EquipmentUsage.month - 1 <= latest_usage_ordinal,
+            )
+            .group_by(EquipmentUsage.equipment_id)
+            .all()
+        )
+        usage_miles = {int(eid): float(m or 0) for eid, m in usage_agg}
 
     # Energy per mile by mc_code (via catalog -> category)
     catalog_rows = (
@@ -164,21 +176,43 @@ def _gather_raw_values():
         if volts and phase:
             sites_with_voltage_phase.add(sid)
         if all([amps, volts, phase, pf]):
-            kw = (volts * amps * phase * pf) / 1000.0
+            phase_factor = math.sqrt(3) if phase == 3 else 1
+            kw = (volts * amps * phase_factor * pf) / 1000.0
             site_capacity[sid] = site_capacity.get(sid, 0.0) + kw
 
-    # 12-month peak demand per site (aggregate across services)
-    bill_peak = (
-        db.session.query(Service.site_id, func.max(UtilityBill.max_power))
+    # Sum each service's peak over its latest 12-month billing window.
+    bill_rows = (
+        db.session.query(
+            Service.site_id, Service.id, UtilityBill.year,
+            UtilityBill.month, UtilityBill.max_power,
+        )
         .join(UtilityBill, and_(
             UtilityBill.service_id == Service.id,
             UtilityBill.is_deleted == False,
         ))
         .filter(Service.site_id.in_(site_ids))
-        .group_by(Service.site_id)
         .all()
     )
-    peak_demand = {int(sid): float(pk or 0) for sid, pk in bill_peak}
+    bills_by_service = {}
+    for sid, service_id, year, month, max_power in bill_rows:
+        try:
+            bill_date = datetime(year, month, 1)
+        except (TypeError, ValueError):
+            continue
+        bills_by_service.setdefault((sid, service_id), []).append((bill_date, max_power))
+
+    peak_demand = {}
+    for (sid, _service_id), bills in bills_by_service.items():
+        cutoff = max(bill_date for bill_date, _ in bills) - timedelta(days=365)
+        service_peak = max(
+            (
+                float(max_power)
+                for bill_date, max_power in bills
+                if bill_date >= cutoff and max_power is not None
+            ),
+            default=0.0,
+        )
+        peak_demand[sid] = peak_demand.get(sid, 0.0) + service_peak
 
     headroom = {}
     for sid in site_ids:

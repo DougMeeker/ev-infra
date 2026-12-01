@@ -63,25 +63,34 @@ export default function StatewideReadinessSection({ hours = 8, title, descriptio
 
   const stats = useMemo(() => {
     const siteCount = metricsRows.length;
-    const vehicleCount = metricsRows.reduce((sum, row) => sum + toNumber(row.vehicle_count), 0);
-
-    // Home aggregate rows expose site_daily_max_kwh; sum as a statewide concurrent-demand proxy.
-    const peakConcurrentKwh = metricsRows.reduce(
-      (sum, row) => sum + toNumber(row.site_peak_concurrent_kwh ?? row.site_daily_max_kwh),
+    const fleetSites = metricsRows.filter((row) => toNumber(row.vehicle_count) > 0);
+    const sitesWithEnergyData = fleetSites.filter(
+      (row) => toNumber(row.site_peak_concurrent_kwh) > 0
+    );
+    const sitesWithEnergyDataIds = new Set(sitesWithEnergyData.map((row) => String(row.site_id)));
+    const vehicleCount = sitesWithEnergyData.reduce((sum, row) => sum + toNumber(row.vehicle_count), 0);
+    const peakConcurrentKwh = sitesWithEnergyData.reduce(
+      (sum, row) => sum + toNumber(row.site_peak_concurrent_kwh),
       0
     );
 
     const relevantChargers = hours === 8
-      ? chargers.filter((c) => toNumber(c.kw) > 0 && toNumber(c.kw) <= 19)
+      ? chargers.filter((c) => sitesWithEnergyDataIds.has(String(c.site_id)) && toNumber(c.kw) > 0 && toNumber(c.kw) <= 19)
       : hours === 2
-        ? chargers.filter((c) => toNumber(c.kw) > 19)
-        : chargers.filter((c) => toNumber(c.kw) > 0);
+        ? chargers.filter((c) => sitesWithEnergyDataIds.has(String(c.site_id)) && toNumber(c.kw) > 19)
+        : chargers.filter((c) => sitesWithEnergyDataIds.has(String(c.site_id)) && toNumber(c.kw) > 0);
 
-    const totalPlannedKw = relevantChargers.reduce((sum, c) => sum + toNumber(c.kw), 0);
+    const totalKnownKw = relevantChargers.reduce((sum, c) => sum + toNumber(c.kw), 0);
     const installedKw = relevantChargers.reduce(
       (sum, c) => sum + (c.date_installed ? toNumber(c.kw) : 0),
       0
     );
+    const installedKwBySite = new Map();
+    relevantChargers.forEach((charger) => {
+      if (!charger.date_installed) return;
+      const siteId = String(charger.site_id);
+      installedKwBySite.set(siteId, (installedKwBySite.get(siteId) || 0) + toNumber(charger.kw));
+    });
 
     const totalChargerPorts = relevantChargers.reduce((sum, c) => sum + (toNumber(c.port_count) || 1), 0);
     const installedChargerPorts = relevantChargers.reduce(
@@ -90,22 +99,34 @@ export default function StatewideReadinessSection({ hours = 8, title, descriptio
     );
 
     const requiredKw = hours > 0 ? peakConcurrentKwh / hours : 0;
+    const sitesMeetingInstalledDemand = sitesWithEnergyData.filter(
+      (site) => hours > 0
+        && (installedKwBySite.get(String(site.site_id)) || 0) >= toNumber(site.site_peak_concurrent_kwh) / hours
+    ).length;
     const progressInstalled = requiredKw > 0 ? Math.min((installedKw / requiredKw) * 100, 100) : 0;
-    const progressPlanned = requiredKw > 0 ? Math.min((totalPlannedKw / requiredKw) * 100, 100) : 0;
+    const progressKnown = requiredKw > 0 ? Math.min((totalKnownKw / requiredKw) * 100, 100) : 0;
 
     return {
       siteCount,
+      fleetSiteCount: fleetSites.length,
+      sitesWithEnergyData: sitesWithEnergyData.length,
+      sitesMissingEnergyData: fleetSites.length - sitesWithEnergyData.length,
+      sitesWithoutVehicles: siteCount - fleetSites.length,
+      sitesMeetingInstalledDemand,
+      siteCoverage: sitesWithEnergyData.length > 0
+        ? (sitesMeetingInstalledDemand / sitesWithEnergyData.length) * 100
+        : 0,
       vehicleCount,
       peakConcurrentKwh,
-      totalPlannedKw,
+      totalKnownKw,
       installedKw,
       totalChargerPorts,
       installedChargerPorts,
       requiredKw,
       progressInstalled,
-      progressPlanned,
+      progressKnown,
       installedGap: installedKw - requiredKw,
-      plannedGap: totalPlannedKw - requiredKw,
+      knownGap: totalKnownKw - requiredKw,
     };
   }, [chargers, hours, metricsRows]);
 
@@ -128,17 +149,19 @@ export default function StatewideReadinessSection({ hours = 8, title, descriptio
     );
   }
 
-  if (stats.peakConcurrentKwh <= 0) {
+  if (stats.sitesWithEnergyData === 0) {
     return (
       <div className="details-section">
         <h4>{hours} Hr Statewide Readiness</h4>
-        <p style={{ color: '#888', margin: 0 }}>Statewide energy demand data is not available.</p>
+        <p style={{ color: '#888', margin: 0 }}>
+          No fleet sites have usable Peak Concurrent kWh data. Fleet sites missing energy data: {stats.sitesMissingEnergyData} of {stats.fleetSiteCount}; sites without fleet vehicles: {stats.sitesWithoutVehicles}.
+        </p>
       </div>
     );
   }
 
   const gapInstalledDisplay = formatGap(stats.installedGap);
-  const gapPlannedDisplay = formatGap(stats.plannedGap);
+  const gapKnownDisplay = formatGap(stats.knownGap);
 
   return (
     <div className="details-section">
@@ -149,13 +172,22 @@ export default function StatewideReadinessSection({ hours = 8, title, descriptio
 
       <div style={{ fontSize: '0.9rem', marginBottom: '16px' }}>
         <div style={{ marginBottom: '4px' }}>
-          <strong>Sites Included:</strong> {stats.siteCount.toLocaleString()}
+          <strong>Fleet sites with energy data:</strong> {stats.sitesWithEnergyData.toLocaleString()} / {stats.fleetSiteCount.toLocaleString()}
+        </div>
+        <div style={{ marginBottom: '4px' }}>
+          <strong>Fleet sites missing energy data:</strong> {stats.sitesMissingEnergyData.toLocaleString()}
+        </div>
+        <div style={{ marginBottom: '4px' }}>
+          <strong>Sites without fleet vehicles:</strong> {stats.sitesWithoutVehicles.toLocaleString()} (excluded)
         </div>
         <div style={{ marginBottom: '4px' }}>
           <strong>Vehicles Included:</strong> {stats.vehicleCount.toLocaleString()}
         </div>
         <div style={{ marginBottom: '4px' }}>
           <strong>Peak Concurrent Energy:</strong> {stats.peakConcurrentKwh.toFixed(1)} kWh
+        </div>
+        <div style={{ marginBottom: '4px' }}>
+          <strong>Sites meeting installed demand:</strong> {stats.sitesMeetingInstalledDemand.toLocaleString()} / {stats.sitesWithEnergyData.toLocaleString()} ({stats.siteCoverage.toFixed(0)}%)
         </div>
         {stats.vehicleCount > 0 && (
           <>
@@ -167,7 +199,7 @@ export default function StatewideReadinessSection({ hours = 8, title, descriptio
             </div>
             {stats.totalChargerPorts > stats.installedChargerPorts && (
               <div style={{ marginBottom: '4px' }}>
-                <strong>Planned Charger Ports:</strong> {stats.totalChargerPorts.toLocaleString()} / {stats.vehicleCount.toLocaleString()}
+                <strong>Total Known Charger Ports:</strong> {stats.totalChargerPorts.toLocaleString()} / {stats.vehicleCount.toLocaleString()}
                 <span style={{ color: '#6c757d', marginLeft: '8px' }}>
                   ({(stats.totalChargerPorts / stats.vehicleCount).toFixed(2)} per vehicle)
                 </span>
@@ -182,8 +214,8 @@ export default function StatewideReadinessSection({ hours = 8, title, descriptio
           <div><span>Required Capacity:</span><strong>{stats.requiredKw.toFixed(1)} kW</strong></div>
           <div><span>Installed:</span><strong>{stats.installedKw.toFixed(1)} kW ({stats.progressInstalled.toFixed(0)}%)</strong></div>
           <div><span></span><strong style={{ color: gapInstalledDisplay.color }}>{gapInstalledDisplay.text}</strong></div>
-          <div><span>Planned Total:</span><strong>{stats.totalPlannedKw.toFixed(1)} kW ({stats.progressPlanned.toFixed(0)}%)</strong></div>
-          <div><span></span><strong style={{ color: gapPlannedDisplay.color }}>{gapPlannedDisplay.text}</strong></div>
+          <div><span>Total Known:</span><strong>{stats.totalKnownKw.toFixed(1)} kW ({stats.progressKnown.toFixed(0)}%)</strong></div>
+          <div><span></span><strong style={{ color: gapKnownDisplay.color }}>{gapKnownDisplay.text}</strong></div>
         </div>
 
         <div style={{ marginTop: '8px' }}>
@@ -205,6 +237,7 @@ export default function StatewideReadinessSection({ hours = 8, title, descriptio
 
       <div style={{ marginTop: '12px', fontSize: '0.85rem', color: '#6c757d', fontStyle: 'italic' }}>
         {displayDescription}
+        {' '}Statewide totals sum sites with usable energy data; they do not represent capacity that can be transferred between sites. Total Known includes installed and not-yet-installed chargers.
       </div>
     </div>
   );

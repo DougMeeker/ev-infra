@@ -1,5 +1,5 @@
 /**
- * Test utilities and common setup for frontend tests.
+ * Shared utilities for frontend tests.
  */
 import React from 'react';
 import { render } from '@testing-library/react';

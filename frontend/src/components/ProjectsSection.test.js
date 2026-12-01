@@ -4,7 +4,7 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import ProjectsSection from '../components/ProjectsSection';
+import ProjectsSection from './ProjectsSection';
 
 // Mock the CSS module
 jest.mock('../pages/Status.module.css', () => ({
@@ -32,6 +32,7 @@ const mockProjects = [
 
 const defaultProps = {
   projects: mockProjects,
+  canEdit: true,
   selectedProjectId: null,
   latestStatuses: [],
   stepsCount: 5,

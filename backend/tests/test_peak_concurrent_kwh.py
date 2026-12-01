@@ -319,3 +319,22 @@ class TestPeakConcurrentKwh:
         assert status == 200
         # Jan 2026 → window = Feb 2025 – Jan 2026
         assert result['period_label'] == "Feb 2025 \u2013 Jan 2026"
+
+    def test_aggregate_metrics_exposes_sum_of_vehicle_peaks(
+        self, client, db_session, site, catalog_pv
+    ):
+        """Aggregate metrics use the site's exact peak-concurrent calculation."""
+        eq1 = _make_equipment(db_session, site.id, "PV001")
+        eq2 = _make_equipment(db_session, site.id, "PV001")
+        _make_usage(db_session, eq1.id, 2025, 12, miles=300, days_utilized=10)
+        _make_usage(db_session, eq1.id, 2026, 1, miles=150, days_utilized=10)
+        _make_usage(db_session, eq2.id, 2025, 11, miles=600, days_utilized=20)
+        _make_usage(db_session, eq2.id, 2025, 12, miles=100, days_utilized=20)
+        db_session.commit()
+
+        response = client.get('/api/sites/metrics/aggregate?limit=100')
+        assert response.status_code == 200
+        rows = response.get_json()['data']
+        site_row = next(row for row in rows if row['site_id'] == site.id)
+        # Vehicle peaks are 9 kWh/day each; do not use the single-site daily maximum of 9.
+        assert site_row['site_peak_concurrent_kwh'] == pytest.approx(18.0, abs=0.01)

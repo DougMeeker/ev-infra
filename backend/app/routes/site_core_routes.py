@@ -429,71 +429,112 @@ def aggregate_site_metrics():
     filtered_total = site_query.count()
     sites = site_query.all()
     site_ids = [s.id for s in sites]
-    # Precompute daily avg/max kWh per site for latest usage year in a single batched query
+    # Precompute daily and peak-concurrent kWh metrics per site.
     daily_metrics_by_site = {}
-    try:
-        if site_ids:
-            from sqlalchemy import func, case, and_
-            latest_years_sub = (
-                db.session.query(
-                    Equipment.site_id.label('site_id'),
-                    func.max(EquipmentUsage.year).label('latest_year')
-                )
-                .join(EquipmentUsage, Equipment.id == EquipmentUsage.equipment_id)
-                .filter(Equipment.site_id.in_(site_ids))
-                .group_by(Equipment.site_id)
-            ).subquery()
+    from sqlalchemy import func, case, and_
+    latest_years_sub = (
+        db.session.query(
+            Equipment.site_id.label('site_id'),
+            func.max(EquipmentUsage.year).label('latest_year')
+        )
+        .join(EquipmentUsage, Equipment.id == EquipmentUsage.equipment_id)
+        .filter(Equipment.site_id.in_(site_ids))
+        .group_by(Equipment.site_id)
+    ).subquery()
 
-            # kWh per mile factor: prefer energy_per_mile, else invert miles_per_kwh
-            kwh_per_mile = case(
-                (
-                    and_(EquipmentCategory.energy_per_mile.isnot(None), EquipmentCategory.energy_per_mile > 0),
-                    EquipmentCategory.energy_per_mile
-                ),
-                else_=case(
-                    (
-                        and_(EquipmentCategory.miles_per_kwh.isnot(None), EquipmentCategory.miles_per_kwh > 0),
-                        (1.0 / EquipmentCategory.miles_per_kwh)
-                    ),
-                    else_=None
-                )
+    # kWh per mile factor: prefer energy_per_mile, else invert miles_per_kwh
+    kwh_per_mile = case(
+        (
+            and_(EquipmentCategory.energy_per_mile.isnot(None), EquipmentCategory.energy_per_mile > 0),
+            EquipmentCategory.energy_per_mile
+        ),
+        else_=case(
+            (
+                and_(EquipmentCategory.miles_per_kwh.isnot(None), EquipmentCategory.miles_per_kwh > 0),
+                (1.0 / EquipmentCategory.miles_per_kwh)
+            ),
+            else_=None
+        )
+    )
+
+    month_energy = EquipmentUsage.miles * kwh_per_mile
+    daily_value = month_energy / func.nullif(EquipmentUsage.days_utilized, 0)
+
+    agg = (
+        db.session.query(
+            Equipment.site_id.label('site_id'),
+            func.max(daily_value).label('daily_max'),
+            func.sum(
+                case((EquipmentUsage.days_utilized > 0, month_energy), else_=0.0)
+            ).label('total_energy'),
+            func.sum(
+                case((EquipmentUsage.days_utilized > 0, EquipmentUsage.days_utilized), else_=0)
+            ).label('total_days')
+        )
+        .join(Equipment, Equipment.id == EquipmentUsage.equipment_id)
+        .join(latest_years_sub, and_(latest_years_sub.c.site_id == Equipment.site_id, latest_years_sub.c.latest_year == EquipmentUsage.year))
+        .outerjoin(EquipmentCatalog, Equipment.mc_code == EquipmentCatalog.mc_code)
+        .outerjoin(EquipmentCategory, EquipmentCatalog.equipment_category_code == EquipmentCategory.code)
+        .filter(Equipment.site_id.in_(site_ids))
+        .group_by(Equipment.site_id)
+        .all()
+    )
+    for site_id, daily_max, total_energy, total_days in agg:
+        avg_val = (
+            float(total_energy) / float(total_days)
+            if total_days and total_days > 0 and total_energy is not None
+            else None
+        )
+        daily_metrics_by_site[int(site_id)] = {
+            'site_daily_max_kwh': round(float(daily_max), 3) if daily_max is not None else None,
+            'site_daily_avg_kwh': round(avg_val, 3) if avg_val is not None else None,
+        }
+
+    usage_month_ordinal = EquipmentUsage.year * 12 + EquipmentUsage.month - 1
+    latest_usage_ordinals_sub = (
+        db.session.query(
+            Equipment.site_id.label('site_id'),
+            func.max(usage_month_ordinal).label('latest_ordinal'),
+        )
+        .join(EquipmentUsage, Equipment.id == EquipmentUsage.equipment_id)
+        .filter(Equipment.site_id.in_(site_ids))
+        .group_by(Equipment.site_id)
+    ).subquery()
+    vehicle_peak_rows = (
+        db.session.query(
+            Equipment.site_id,
+            Equipment.id,
+            func.max(daily_value).label('vehicle_peak'),
+        )
+        .join(EquipmentUsage, Equipment.id == EquipmentUsage.equipment_id)
+        .join(
+            latest_usage_ordinals_sub,
+            and_(
+                latest_usage_ordinals_sub.c.site_id == Equipment.site_id,
+                usage_month_ordinal >= latest_usage_ordinals_sub.c.latest_ordinal - 11,
+                usage_month_ordinal <= latest_usage_ordinals_sub.c.latest_ordinal,
+            ),
+        )
+        .outerjoin(EquipmentCatalog, Equipment.mc_code == EquipmentCatalog.mc_code)
+        .outerjoin(EquipmentCategory, EquipmentCatalog.equipment_category_code == EquipmentCategory.code)
+        .filter(
+            Equipment.site_id.in_(site_ids),
+            EquipmentUsage.days_utilized > 0,
+        )
+        .group_by(Equipment.site_id, Equipment.id)
+        .all()
+    )
+    peak_concurrent_by_site = {}
+    for site_id, _equipment_id, vehicle_peak in vehicle_peak_rows:
+        if vehicle_peak is not None:
+            peak_concurrent_by_site[site_id] = (
+                peak_concurrent_by_site.get(site_id, 0.0) + float(vehicle_peak)
             )
-
-            month_energy = (EquipmentUsage.miles * kwh_per_mile)
-            daily_value = month_energy / func.nullif(EquipmentUsage.days_utilized, 0)
-
-            agg = (
-                db.session.query(
-                    Equipment.site_id.label('site_id'),
-                    func.max(daily_value).label('daily_max'),
-                    func.sum(
-                        case((EquipmentUsage.days_utilized > 0, month_energy), else_=0.0)
-                    ).label('total_energy'),
-                    func.sum(
-                        case((EquipmentUsage.days_utilized > 0, EquipmentUsage.days_utilized), else_=0)
-                    ).label('total_days')
-                )
-                .join(Equipment, Equipment.id == EquipmentUsage.equipment_id)
-                .join(latest_years_sub, and_(latest_years_sub.c.site_id == Equipment.site_id, latest_years_sub.c.latest_year == EquipmentUsage.year))
-                .outerjoin(EquipmentCatalog, Equipment.mc_code == EquipmentCatalog.mc_code)
-                .outerjoin(EquipmentCategory, EquipmentCatalog.equipment_category_code == EquipmentCategory.code)
-                .filter(Equipment.site_id.in_(site_ids))
-                .group_by(Equipment.site_id)
-                .all()
-            )
-            for site_id, daily_max, total_energy, total_days in agg:
-                avg_val = None
-                try:
-                    if total_days and total_days > 0 and total_energy is not None:
-                        avg_val = float(total_energy) / float(total_days)
-                except Exception:
-                    avg_val = None
-                daily_metrics_by_site[int(site_id)] = {
-                    'site_daily_max_kwh': round(float(daily_max), 3) if daily_max is not None else None,
-                    'site_daily_avg_kwh': round(avg_val, 3) if avg_val is not None else None,
-                }
-    except Exception:
-        daily_metrics_by_site = {}
+    for site_id, peak_concurrent in peak_concurrent_by_site.items():
+        if peak_concurrent > 0:
+            daily_metrics_by_site.setdefault(int(site_id), {})[
+                'site_peak_concurrent_kwh'
+            ] = round(peak_concurrent, 3)
     
     # Get all services for the sites
     from app.models import Service
@@ -603,6 +644,8 @@ def aggregate_site_metrics():
                 row['site_daily_max_kwh'] = dm['site_daily_max_kwh']
             if dm.get('site_daily_avg_kwh') is not None:
                 row['site_daily_avg_kwh'] = dm['site_daily_avg_kwh']
+            if dm.get('site_peak_concurrent_kwh') is not None:
+                row['site_peak_concurrent_kwh'] = dm['site_peak_concurrent_kwh']
         rows.append(row)
 
     def sort_key(row):

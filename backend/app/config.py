@@ -96,6 +96,7 @@ class TestingConfig(Config):
     TESTING = True
     DEBUG = True
     SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"
+    SQLALCHEMY_ENGINE_OPTIONS = {}
     WTF_CSRF_ENABLED = False
     OIDC_ENABLED = False  # auth always off in tests
     MCP_SYNC_ENABLED = False   # sync off in tests

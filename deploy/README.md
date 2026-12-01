@@ -17,13 +17,19 @@ The application requires HTTPS in production for geolocation features and secure
    python3 -m venv venv
    source venv/bin/activate
    pip install --upgrade pip
-   pip install flask flask_cors flask_sqlalchemy gunicorn sqlalchemy alembic python-dotenv "psycopg[binary]"
+   pip install flask flask_cors flask_sqlalchemy gunicorn sqlalchemy alembic python-dotenv ldap3 "psycopg[binary]"
    ```
 2. Set env file `/etc/evinfra/backend.env` (create directory if needed):
    ```
    DATABASE_URL=postgresql+psycopg://evinfra:ChangeMe123!@localhost:5432/evinfra
    FLASK_ENV=production
+   LDAP_LOOKUP_ENABLED=true
+   LDAP_URL=ldaps://your-domain-controller:636
+   LDAP_BIND_DN=your-read-only-directory-service-account-DN
+   LDAP_BIND_PASSWORD=your-service-account-password
+   LDAP_BASE_DN=DC=example,DC=gov
    ```
+   The backend uses LDAPS to look up `givenName` and `sn` by `sAMAccountName` for the Admin role table. Use a read-only directory account, keep its password only in the protected backend environment file, and ensure the server trusts the directory's TLS certificate. `LDAP_LOOKUP_ENABLED` defaults to `false` for local development; when enabled, a directory lookup failure is reported by the API rather than silently hiding the problem.
 3. Copy unit file (uses venv gunicorn at `/opt/evinfra/backend/venv/bin/gunicorn`):
    ```bash
    sudo cp deploy/systemd/evinfra-backend.service /etc/systemd/system/evinfra-backend.service

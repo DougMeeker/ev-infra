@@ -46,3 +46,5 @@ Thumbs.db
 
 # Ignore compiled migrations cache
 migrations/__pycache__/
+
+node_modules/

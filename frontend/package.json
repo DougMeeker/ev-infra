@@ -22,7 +22,7 @@
   "scripts": {
     "start": "react-scripts start",
     "build": "react-scripts build",
-    "test": "react-scripts test",
+    "test": "react-scripts test --watchAll=false",
     "eject": "react-scripts eject"
   },
   "eslintConfig": {
@@ -48,7 +48,9 @@
       "node_modules/(?!(axios|react-leaflet|@react-leaflet)/)"
     ],
     "moduleNameMapper": {
-      "^axios$": "<rootDir>/src/__mocks__/axios.js"
+      "^axios$": "<rootDir>/src/__mocks__/axios.js",
+      "^heic2any$": "<rootDir>/src/__mocks__/heic2any.js",
+      "\\.(bmp|gif|jpe?g|png)$": "<rootDir>/src/__mocks__/fileMock.js"
     }
   },
   "overrides": {

@@ -43,6 +43,7 @@ const SiteDetails = () => {
         if (role === 'site') return String(siteId) === String(id);
         return false;
     }, [isAuthenticated, role, district, siteId, departments, id]);
+    const canDeleteSite = isAuthenticated && (role === 'admin' || role === 'hq');
 
     useEffect(() => {
         getSite(id)
@@ -264,7 +265,7 @@ const SiteDetails = () => {
                         <br />
                         <div style={{ display: 'flex', gap: '8px' }}>  
                             {canEdit && <button className="btn" onClick={() => setEditing(true)}>Edit</button>}
-                            {canEdit && <button className="btn btn-danger" onClick={handleDelete}>Delete Site</button>}
+                            {canDeleteSite && <button className="btn btn-danger" onClick={handleDelete}>Delete Site</button>}
                         </div>
                     </div>
                 </div>

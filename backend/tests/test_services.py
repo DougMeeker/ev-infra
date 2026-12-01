@@ -6,11 +6,11 @@ import json
 
 
 class TestServicesAPI:
-    """Test suite for /api/sites/{site_id}/services endpoints."""
+    """Test suite for /api/services/site/{site_id} and /api/services/{service_id}."""
 
     def test_get_services_empty(self, client, sample_site):
         """Test getting services for a site with no services."""
-        response = client.get(f'/api/sites/{sample_site.id}/services')
+        response = client.get(f'/api/services/site/{sample_site.id}')
         assert response.status_code == 200
         data = json.loads(response.data)
         assert isinstance(data, list)
@@ -18,7 +18,7 @@ class TestServicesAPI:
 
     def test_get_services_with_data(self, client, sample_service):
         """Test getting services with existing data."""
-        response = client.get(f'/api/sites/{sample_service.site_id}/services')
+        response = client.get(f'/api/services/site/{sample_service.site_id}')
         assert response.status_code == 200
         data = json.loads(response.data)
         assert len(data) == 1
@@ -36,7 +36,7 @@ class TestServicesAPI:
             'power_factor': 0.90
         }
         response = client.post(
-            f'/api/sites/{sample_site.id}/services',
+            f'/api/services/site/{sample_site.id}',
             data=json.dumps(service_data),
             content_type='application/json'
         )
@@ -53,7 +53,7 @@ class TestServicesAPI:
             'main_breaker_amps': 300
         }
         response = client.put(
-            f'/api/sites/{sample_service.site_id}/services/{sample_service.id}',
+            f'/api/services/{sample_service.id}',
             data=json.dumps(update_data),
             content_type='application/json'
         )
@@ -67,18 +67,18 @@ class TestServicesAPI:
     def test_delete_service(self, client, sample_service):
         """Test deleting a service."""
         response = client.delete(
-            f'/api/sites/{sample_service.site_id}/services/{sample_service.id}'
+            f'/api/services/{sample_service.id}'
         )
         assert response.status_code == 200
         
         # Verify service is deleted
-        response = client.get(f'/api/sites/{sample_service.site_id}/services')
+        response = client.get(f'/api/services/site/{sample_service.site_id}')
         data = json.loads(response.data)
         assert len(data) == 0
 
 
 class TestUtilityBillsAPI:
-    """Test suite for /api/services/{service_id}/bills endpoints."""
+    """Test suite for bill endpoints under /api/sites."""
 
     def test_get_bills_empty(self, client, sample_service):
         """Test getting bills for a service with no bills."""
@@ -107,7 +107,7 @@ class TestUtilityBillsAPI:
             'max_power': 85.0
         }
         response = client.post(
-            f'/api/services/{sample_service.id}/bills',
+            f'/api/sites/services/{sample_service.id}/bills',
             data=json.dumps(bill_data),
             content_type='application/json'
         )
@@ -125,7 +125,7 @@ class TestUtilityBillsAPI:
             'energy_usage': 18000.0
         }
         response = client.post(
-            f'/api/services/{sample_service.id}/bills',
+            f'/api/sites/services/{sample_service.id}/bills',
             data=json.dumps(bill_data),
             content_type='application/json'
         )
@@ -139,7 +139,7 @@ class TestUtilityBillsAPI:
             'energy_usage': 20000.0
         }
         response = client.post(
-            f'/api/services/{sample_service.id}/bills',
+            f'/api/sites/services/{sample_service.id}/bills',
             data=json.dumps(bill_data),
             content_type='application/json'
         )
@@ -153,7 +153,7 @@ class TestUtilityBillsAPI:
             'max_power': 80.0
         }
         response = client.put(
-            f'/api/bills/{sample_bill.id}',
+            f'/api/sites/bills/{sample_bill.id}',
             data=json.dumps(update_data),
             content_type='application/json'
         )
@@ -164,7 +164,7 @@ class TestUtilityBillsAPI:
 
     def test_delete_bill(self, client, sample_bill, sample_service):
         """Test deleting a utility bill."""
-        response = client.delete(f'/api/bills/{sample_bill.id}')
+        response = client.delete(f'/api/sites/bills/{sample_bill.id}')
         assert response.status_code == 200
         
         # Verify bill is deleted
