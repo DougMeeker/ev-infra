@@ -2,7 +2,7 @@
  * Admin Panel – user role management.
  *
  * Lists all role assignments. Admins can create, edit, and delete role assignments.
- * Username must be the user's AD sAMAccountName (e.g. jsmith).
+ * Username must be the user's AD sAMAccountName (s#).
  *
  * Roles:
  *   admin    – full access
@@ -284,7 +284,7 @@ export default function AdminPanel() {
                     value={form.username}
                     onChange={(e) => setForm((f) => ({ ...f, username: e.target.value }))}
                     required
-                    placeholder="AD username (sAMAccountName)"
+                    placeholder="AD username (s#)"
                     style={inputStyle}
                   />
                 )}

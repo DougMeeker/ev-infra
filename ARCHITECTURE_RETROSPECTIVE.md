@@ -471,11 +471,13 @@ Once IT provisioned the service account `svc-EVI`, the Authelia file backend was
 - `password_reset.disable: true` — password reset is managed by IT/AD, not Authelia
 - `tls.trusted_cert` removed — not a valid Authelia 4.39 key; the DOT root CA is trusted system-wide via `update-ca-trust`
 
+**OIDC subject clarification:** Authelia issues UUIDs as the OIDC `sub`; this is not the AD `sAMAccountName`. The API now supports pre-assigning roles by AD `sAMAccountName` and matches it against the signed `preferred_username` claim. Existing role rows keyed by `sub` remain supported.
+
 **Service account DN:** The exact DN must be verified with `ldapsearch` or `dsquery` before deployment. The OU path (`OU=Service Accounts,OU=Users,OU=zAdmin`) is non-standard and would not be guessable from the domain alone.
 
 **Self-service registration:** Removed. The Register button was removed from the header and hamburger menu. The `/api/admin/users` endpoint was updated to return users from the `user_roles` table instead of reading from `users_database.yml`. The username field in the Admin panel was changed from a `<select>` (populated from the old file database) to a free-text `<input>` where an admin types the `sAMAccountName` directly.
 
-**Role pre-assignment:** Roles can be assigned before a user's first login. When the user logs in, Authelia authenticates them against AD and issues an OIDC token with `sub = sAMAccountName`. The Flask API looks up that value in `user_roles.username` to determine their app-level role. The `username` column must contain exact `sAMAccountName` values (case-insensitive in AD, but store lowercase for consistency).
+**Role pre-assignment:** Roles can be assigned before a user's first login using their AD `sAMAccountName`. The Flask API matches that value against the signed OIDC `preferred_username` claim. Authelia's `sub` is a UUID and remains supported for existing role rows.
 
 **Operational notes:**
 - Password resets go through IT / AD self-service portal — Authelia cannot reset AD passwords.

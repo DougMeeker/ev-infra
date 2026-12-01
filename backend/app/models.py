@@ -705,7 +705,7 @@ class UserRole(db.Model):
     __tablename__ = 'user_roles'
 
     id = db.Column(db.Integer, primary_key=True)
-    # Matches the `sub` claim in the Authelia-issued JWT (the Authelia username).
+    # AD sAMAccountName for new assignments; legacy rows may contain an OIDC sub.
     username = db.Column(db.String(64), nullable=False, index=True)
     role = db.Column(db.String(16), nullable=False)   # admin | hq | district | site | fom
     # Populated for role='district' and role='fom'; the Caltrans district number (e.g. 7).

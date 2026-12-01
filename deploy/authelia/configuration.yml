@@ -2,6 +2,8 @@ theme: auto
 
 server:
   address: "tcp://0.0.0.0:9091/authelia"
+  buffers:
+    read: 8192
 
 log:
   level: info
@@ -120,9 +122,17 @@ identity_providers:
         # Path to the private key generated above
         key: {{ secret "/etc/authelia/oidc.key" | mindent 10 "|" | msquote }}
 
+    claims_policies:
+      evinfra:
+        # The API uses this signed profile claim to match pre-assigned roles
+        # entered by AD sAMAccountName. The immutable OIDC sub remains preferred.
+        id_token:
+          - preferred_username
+
     clients:
       - client_id: 'evinfra'
         client_name: 'EV Infrastructure App'
+        claims_policy: 'evinfra'
         # Public client (React SPA) – uses PKCE, no client secret
         public: true
         authorization_policy: 'one_factor'

@@ -20,9 +20,8 @@ function resolveApiBase() {
 const API_BASE_URL = resolveApiBase();
 
 // ── Axios interceptor: attach Bearer token to every request ─────────
-// Authelia issues opaque (non-JWT) access tokens. We send the ID token
-// instead — it is always a signed JWT and contains the `sub` claim the
-// backend needs for role lookup.
+// Authelia issues opaque (non-JWT) access tokens. Send the signed ID token,
+// which contains the `sub` and profile claims used for role lookup.
 axios.interceptors.request.use(async (config) => {
 	if (!AUTH_ENABLED || !userManager) return config;
 

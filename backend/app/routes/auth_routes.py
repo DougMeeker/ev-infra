@@ -36,12 +36,16 @@ def me():
         "authenticated": True,
         "auth_enabled": True,
         "sub": claims.get("sub"),
+        "preferred_username": claims.get("preferred_username"),
         "name": claims.get("name", ""),
         "email": claims.get("preferred_username", claims.get("email", "")),
         "role": role_row.role if role_row else None,
         "district": role_row.district if role_row else None,
         "site_id": role_row.site_id if role_row else None,
-        "_debug": None if role_row else f"Authenticated as sub='{claims.get('sub')}' but no UserRole row found. Add this sub in Admin → Roles.",
+        "_debug": None if role_row else (
+            "No role assignment matched this account. Assign a role using its "
+            "AD sAMAccountName in Admin → Roles."
+        ),
     })
 
 

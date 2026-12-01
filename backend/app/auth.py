@@ -26,6 +26,7 @@ from typing import Optional
 import jwt
 import requests
 from flask import current_app, g, jsonify, request
+from sqlalchemy import func
 
 _log = logging.getLogger(__name__)
 _DEPT_CODE_RE = re.compile(r'^\s*(\d{2})-?(\d{4})\s*$')
@@ -141,24 +142,33 @@ def _validate_token(token: str) -> Optional[dict]:
 
 def _load_user_role():
     """
-    Load the UserRole row for the current token's subject (``g.user_claims['sub']``)
-    and attach it to ``g.user_role``.  No-ops if auth is disabled or no token.
+    Load the UserRole row for the current token's subject or AD username and
+    attach it to ``g.user_role``. No-ops if auth is disabled or no token.
     """
     claims = getattr(g, "user_claims", None)
     if claims is None:
         return
-    username = claims.get("sub")
-    if not username:
+    subject = claims.get("sub")
+    if not subject:
         return
+
     from .models import UserRole
-    g.user_role = UserRole.query.filter_by(username=username).first()
+    role_row = UserRole.query.filter_by(username=subject).first()
+    preferred_username = claims.get("preferred_username")
+    if role_row is None and isinstance(preferred_username, str) and preferred_username.strip():
+        role_row = UserRole.query.filter(
+            func.lower(UserRole.username) == preferred_username.strip().casefold()
+        ).first()
+
+    g.user_role = role_row
     if g.user_role is None:
         _log.warning(
-            "OIDC: no UserRole row found for sub=%r – "
-            "user will be read-only. Check the Admin → Roles table.", username
+            "OIDC: no UserRole row found for sub=%r or preferred_username=%r – "
+            "user will be read-only. Assign a role using the user's AD sAMAccountName.",
+            subject, preferred_username
         )
     else:
-        _log.warning("OIDC: loaded role=%r for sub=%r", g.user_role.role, username)
+        _log.warning("OIDC: loaded role=%r for sub=%r", g.user_role.role, subject)
 
 
 # ── Public helpers ────────────────────────────────────────────────────

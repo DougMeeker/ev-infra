@@ -1,5 +1,6 @@
 from types import SimpleNamespace
 
+from app.auth import _load_user_role, get_user_role
 from app.models import UserRole
 from app.services import directory_service
 from app.services.directory_service import DirectoryLookupError
@@ -86,3 +87,38 @@ def test_list_roles_reports_directory_failure(client, db_session, monkeypatch):
 
     assert response.status_code == 503
     assert response.get_json()["error"] == "Failed to retrieve user names from Active Directory."
+
+
+def test_role_lookup_accepts_samaccountname_claim(app, db_session):
+    role = UserRole(username="s158584", role="admin")
+    db_session.add(role)
+    db_session.commit()
+
+    with app.test_request_context("/api/auth/me"):
+        from flask import g
+
+        g.user_claims = {
+            "sub": "66fe0ccd-7f2c-4d7b-b1a5-ea68ff2f92ec",
+            "preferred_username": "S158584",
+        }
+        _load_user_role()
+
+        assert get_user_role().id == role.id
+
+
+def test_role_lookup_prefers_exact_subject_over_samaccountname(app, db_session):
+    subject_role = UserRole(username="66fe0ccd-7f2c-4d7b-b1a5-ea68ff2f92ec", role="hq")
+    account_role = UserRole(username="s158584", role="admin")
+    db_session.add_all([subject_role, account_role])
+    db_session.commit()
+
+    with app.test_request_context("/api/auth/me"):
+        from flask import g
+
+        g.user_claims = {
+            "sub": subject_role.username,
+            "preferred_username": "s158584",
+        }
+        _load_user_role()
+
+        assert get_user_role().id == subject_role.id

@@ -38,7 +38,9 @@ and domain password. There is no self-service registration — accounts are mana
 **Role-based access control:** After authentication, the Flask API checks a `user_roles`
 table to determine the user's app-level role (`admin`, `hq`, `district`, `site`). An admin
 assigns roles via the **Admin: User Roles** panel (`/admin`). The `username` field must match
-the user's `sAMAccountName` exactly. Roles can be pre-assigned before the user's first login.
+the user's AD `sAMAccountName`. The API matches that value against the signed OIDC
+`preferred_username` claim; existing assignments keyed by the OIDC `sub` UUID continue to
+work. This allows roles to be assigned before a user's first login.
 
 ### How It Works
 
