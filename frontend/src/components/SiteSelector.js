@@ -39,6 +39,7 @@ export default function SiteSelector({
 
     const excludeKey = excludeSiteIds.join(',');
     useEffect(() => {
+        const excludedIds = new Set(excludeKey.split(',').filter(Boolean));
         setLoading(true);
         getSites()
             .then(res => {
@@ -46,7 +47,7 @@ export default function SiteSelector({
                 // Sort alphabetically by name
                 allSites.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
                 // Filter out excluded sites
-                const filtered = allSites.filter(s => !excludeSiteIds.includes(s.id));
+                const filtered = allSites.filter(s => !excludedIds.has(String(s.id)));
                 setSites(filtered);
             })
             .catch(err => {
@@ -54,7 +55,7 @@ export default function SiteSelector({
                 setSites([]);
             })
             .finally(() => setLoading(false));
-    }, [excludeKey, excludeSiteIds]); // re-run only when the actual IDs change, not on every render
+    }, [excludeKey]);
 
     const filteredSites = sites.filter(site => {
         if (!search) return true;
