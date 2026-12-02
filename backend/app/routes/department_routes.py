@@ -1,6 +1,7 @@
 from flask import Blueprint, jsonify, request
 from ..extensions import db
-from ..models import Site, Department
+from ..models import Site, Department, Equipment
+from ..auth import require_role
 import csv
 import os
 import math
@@ -9,6 +10,7 @@ import re
 department_bp = Blueprint("departments", __name__)
 
 DEPT_CSV_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", "Department_Id.csv"))
+_DEPT_CODE_RE = re.compile(r'^\s*(\d{2})-?(\d{4})\s*$')
 
 
 def haversine(lat1, lon1, lat2, lon2):
@@ -73,6 +75,7 @@ def list_departments():
         q           – search unit_name or formatted code 'DD-UUUU'
         site_id     – filter to a specific site
         unassigned  – '1' to return only rows with site_id IS NULL
+        has_equipment – '1' to return only departments assigned to equipment
         district    – integer filter on district
         page        – 1-based page (default 1)
         per_page    – rows per page (default 50, max 200)
@@ -83,6 +86,7 @@ def list_departments():
     q           = (request.args.get('q') or '').strip()
     site_id_param = request.args.get('site_id')
     unassigned  = request.args.get('unassigned') == '1'
+    has_equipment = request.args.get('has_equipment') == '1'
     district_param = request.args.get('district')
 
     try:
@@ -99,6 +103,21 @@ def list_departments():
             pass
     if unassigned:
         query = query.filter(Department.site_id.is_(None))
+    if has_equipment:
+        assigned_department_keys = set()
+        department_values = db.session.query(Equipment.department_id).filter(
+            Equipment.department_id.isnot(None)
+        ).distinct()
+        for (department_ids,) in department_values:
+            for token in str(department_ids).split(','):
+                match = _DEPT_CODE_RE.match(token)
+                if match:
+                    assigned_department_keys.add(
+                        int(match.group(1)) * 10000 + int(match.group(2))
+                    )
+        query = query.filter(
+            (Department.district * 10000 + Department.unit).in_(assigned_department_keys)
+        )
     if district_param:
         try:
             query = query.filter(Department.district == int(district_param))
@@ -136,6 +155,7 @@ def list_departments():
 
 
 @department_bp.route("/", methods=["POST"])
+@require_role("admin", "hq")
 def create_department():
     """Create a new department row."""
     data = request.get_json(silent=True) or {}
@@ -164,6 +184,7 @@ def create_department():
 
 
 @department_bp.route("/<int:dept_id>", methods=["PUT"])
+@require_role("admin", "hq")
 def update_department(dept_id):
     """Update district, unit, and/or unit_name of a department."""
     dept = Department.query.get(dept_id)
@@ -191,6 +212,7 @@ def update_department(dept_id):
 
 
 @department_bp.route("/<int:dept_id>/site", methods=["PATCH"])
+@require_role("admin", "hq")
 def assign_department_site(dept_id):
     """Assign or unassign a site to a department.
     Body: { "site_id": <int|null> }
@@ -216,6 +238,7 @@ def assign_department_site(dept_id):
 
 
 @department_bp.route("/<int:dept_id>", methods=["DELETE"])
+@require_role("admin", "hq")
 def delete_department(dept_id):
     """Permanently delete a department row."""
     dept = Department.query.get(dept_id)
@@ -320,6 +343,7 @@ def preview_site_department_mapping():
 
 
 @department_bp.route("/site-mapping/import", methods=["POST"])
+@require_role("admin", "hq")
 def import_site_department_mapping():
     if not os.path.exists(DEPT_CSV_PATH):
         return {"error": f"Department_Id.csv not found at {DEPT_CSV_PATH}"}, 404

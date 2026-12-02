@@ -145,6 +145,7 @@ export const getEquipment = (siteId, { year, page = 1, perPage = 25, sortBy, sor
 	if (sortDir) params.append('sort_dir', sortDir);
 	return axios.get(`${API_BASE_URL}/sites/${siteId}/equipment?${params.toString()}`);
 };
+export const getTransferSites = () => axios.get(`${API_BASE_URL}/sites/transfer-sites`);
 export const createEquipment = (siteId, payload) => axios.post(`${API_BASE_URL}/sites/${siteId}/equipment`, payload);
 export const getEquipmentEnergy = (siteId, { year } = {}) => {
 	const params = year ? `?year=${year}` : '';
@@ -152,6 +153,7 @@ export const getEquipmentEnergy = (siteId, { year } = {}) => {
 };
 export const getEquipmentDetails = (equipmentId) => axios.get(`${API_BASE_URL}/sites/equipment/${equipmentId}`);
 export const updateEquipmentDetails = (equipmentId, payload) => axios.put(`${API_BASE_URL}/sites/equipment/${equipmentId}`, payload);
+export const transferEquipment = (equipmentId, destinationSiteId) => axios.post(`${API_BASE_URL}/sites/equipment/${equipmentId}/transfer`, { destination_site_id: destinationSiteId });
 export const deleteEquipmentItem = (equipmentId) => axios.delete(`${API_BASE_URL}/sites/equipment/${equipmentId}`);
 export const getEquipmentUsage = (equipmentId) => axios.get(`${API_BASE_URL}/sites/equipment/${equipmentId}/usage`);
 export const upsertEquipmentUsage = (equipmentId, { year, month, miles, driving_hours, days_utilized }) => axios.post(`${API_BASE_URL}/sites/equipment/${equipmentId}/usage`, { year, month, miles, driving_hours, days_utilized });
@@ -207,12 +209,13 @@ export const importFleet = (minConfidence = 0) => {
 export const getSiteDepartments = (siteId) =>
 	axios.get(`${API_BASE_URL}/departments/?site_id=${siteId}`);
 
-export const getDepartments = ({ q = '', page = 1, perPage = 50, unassigned = false, district = '' } = {}) => {
+export const getDepartments = ({ q = '', page = 1, perPage = 50, unassigned = false, hasEquipment = false, district = '' } = {}) => {
 	const params = new URLSearchParams();
 	if (q)          params.append('q', q);
 	if (page > 1)   params.append('page', String(page));
 	if (perPage !== 50) params.append('per_page', String(perPage));
 	if (unassigned) params.append('unassigned', '1');
+	if (hasEquipment) params.append('has_equipment', '1');
 	if (district)   params.append('district', String(district));
 	return axios.get(`${API_BASE_URL}/departments/?${params.toString()}`);
 };

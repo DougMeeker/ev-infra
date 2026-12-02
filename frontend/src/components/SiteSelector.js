@@ -4,20 +4,26 @@ import { getSites } from '../api';
 /**
  * Reusable site selector component with search functionality
  * @param {Object} props
+ * @param {string} props.id - Optional ID for the site selector input
+ * @param {Array} props.siteOptions - Optional list of sites to use instead of loading all sites
  * @param {string|number|null} props.value - Currently selected site ID
  * @param {Function} props.onChange - Callback when selection changes (siteId)
  * @param {string} props.placeholder - Placeholder text for empty selection
  * @param {boolean} props.disabled - Whether the selector is disabled
+ * @param {boolean} props.autoFocus - Focus the selector input after it loads
  * @param {Array} props.excludeSiteIds - Array of site IDs to exclude from the list
  * @param {string} props.variant - Display variant: 'dropdown' (default) or 'searchable'
  * @param {number} props.size - For dropdown variant, the visible size (default 1)
  * @param {Object} props.style - Additional styles to apply to container
  */
 export default function SiteSelector({ 
+    id,
+    siteOptions,
     value, 
     onChange, 
     placeholder = '-- Select a site --',
     disabled = false,
+    autoFocus = false,
     excludeSiteIds = [],
     variant = 'dropdown', // 'dropdown' or 'searchable'
     size = 1,
@@ -28,18 +34,42 @@ export default function SiteSelector({
     const [search, setSearch] = useState('');
     const [showDropdown, setShowDropdown] = useState(false);
     const wrapRef = useRef(null);
+    const inputRef = useRef(null);
     const [dropRect, setDropRect] = useState(null);
 
     const recalcRect = useCallback(() => {
         if (wrapRef.current) {
             const r = wrapRef.current.getBoundingClientRect();
-            setDropRect({ top: r.bottom + 2, left: r.left, width: r.width });
+            const viewportHeight = window.innerHeight || document.documentElement.clientHeight;
+            const margin = 8;
+            const maxHeight = 300;
+            const spaceBelow = Math.max(0, viewportHeight - r.bottom - margin);
+            const spaceAbove = Math.max(0, r.top - margin);
+            const openAbove = spaceBelow < maxHeight && spaceAbove > spaceBelow;
+
+            setDropRect({
+                top: openAbove ? undefined : r.bottom + 2,
+                bottom: openAbove ? viewportHeight - r.top + 2 : undefined,
+                left: r.left,
+                width: r.width,
+                maxHeight: Math.min(maxHeight, openAbove ? spaceAbove : spaceBelow)
+            });
         }
     }, []);
 
     const excludeKey = excludeSiteIds.join(',');
     useEffect(() => {
         const excludedIds = new Set(excludeKey.split(',').filter(Boolean));
+        if (Array.isArray(siteOptions)) {
+            const filtered = siteOptions
+                .slice()
+                .sort((a, b) => (a.name || '').localeCompare(b.name || ''))
+                .filter(s => !excludedIds.has(String(s.id)));
+            setSites(filtered);
+            setLoading(false);
+            return;
+        }
+
         setLoading(true);
         getSites()
             .then(res => {
@@ -55,7 +85,24 @@ export default function SiteSelector({
                 setSites([]);
             })
             .finally(() => setLoading(false));
-    }, [excludeKey]);
+    }, [excludeKey, siteOptions]);
+
+    useEffect(() => {
+        if (autoFocus && !loading && variant === 'searchable') {
+            inputRef.current?.focus();
+        }
+    }, [autoFocus, loading, variant]);
+
+    useEffect(() => {
+        if (!showDropdown) return undefined;
+        const updatePosition = () => recalcRect();
+        window.addEventListener('resize', updatePosition);
+        window.addEventListener('scroll', updatePosition, true);
+        return () => {
+            window.removeEventListener('resize', updatePosition);
+            window.removeEventListener('scroll', updatePosition, true);
+        };
+    }, [showDropdown, recalcRect]);
 
     const filteredSites = sites.filter(site => {
         if (!search) return true;
@@ -79,6 +126,8 @@ export default function SiteSelector({
         return (
             <div ref={wrapRef} style={{ position: 'relative', ...style }}>
                 <input
+                    ref={inputRef}
+                    id={id}
                     className="input"
                     placeholder={placeholder}
                     value={showDropdown ? search : displayName}
@@ -99,9 +148,10 @@ export default function SiteSelector({
                     <div style={{
                         position: 'fixed',
                         top: dropRect.top,
+                        bottom: dropRect.bottom,
                         left: dropRect.left,
                         width: dropRect.width,
-                        maxHeight: 300,
+                        maxHeight: dropRect.maxHeight,
                         overflowY: 'auto',
                         backgroundColor: 'var(--card)',
                         border: '1px solid var(--card-border)',
@@ -162,6 +212,7 @@ export default function SiteSelector({
                 />
             )}
             <select
+                id={id}
                 className="input"
                 value={value || ''}
                 onChange={e => onChange(e.target.value ? parseInt(e.target.value, 10) : null)}

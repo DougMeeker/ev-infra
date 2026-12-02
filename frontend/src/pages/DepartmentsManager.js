@@ -55,6 +55,7 @@ const DepartmentsManager = () => {
   const [q, setQ]               = useState('');
   const [district, setDistrict] = useState('');
   const [unassigned, setUnassigned] = useState(false);
+  const [hasEquipment, setHasEquipment] = useState(false);
   const [perPage, setPerPage]   = useState(50);
   const [page, setPage]         = useState(1);
 
@@ -81,6 +82,7 @@ const DepartmentsManager = () => {
       page:       opts.page       ?? page,
       perPage:    opts.perPage    ?? perPage,
       unassigned: opts.unassigned ?? unassigned,
+      hasEquipment: opts.hasEquipment ?? hasEquipment,
       district:   opts.district   ?? district,
     })
       .then(res => {
@@ -89,7 +91,7 @@ const DepartmentsManager = () => {
       })
       .catch(err => console.error('Load departments failed', err))
       .finally(() => setLoading(false));
-  }, [q, page, perPage, unassigned, district]);
+  }, [q, page, perPage, unassigned, hasEquipment, district]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -102,12 +104,12 @@ const DepartmentsManager = () => {
 
   const handleSearch = (e) => {
     e.preventDefault();
-    applyFilters({ q, district, unassigned });
+    applyFilters({ q, district, unassigned, hasEquipment });
   };
 
   const clearFilters = () => {
-    setQ(''); setDistrict(''); setUnassigned(false); setPage(1);
-    load({ q: '', district: '', unassigned: false, page: 1 });
+    setQ(''); setDistrict(''); setUnassigned(false); setHasEquipment(false); setPage(1);
+    load({ q: '', district: '', unassigned: false, hasEquipment: false, page: 1 });
   };
 
   // ── CRUD ─────────────────────────────────────────────────────────────────
@@ -211,6 +213,10 @@ const DepartmentsManager = () => {
               <label htmlFor="unassigned" style={{ cursor: 'pointer' }}>Unassigned only</label>
               <input type="checkbox" id="unassigned" checked={unassigned} onChange={e => setUnassigned(e.target.checked)} style={{ marginTop: 6 }} />
             </div>
+            <div className="form-group" style={{ margin: 10, display: 'flex', alignItems: 'center', gap: 5 }}>
+              <label htmlFor="has-equipment" style={{ cursor: 'pointer' }}>Has equipment assigned</label>
+              <input type="checkbox" id="has-equipment" checked={hasEquipment} onChange={e => setHasEquipment(e.target.checked)} style={{ marginTop: 6 }} />
+            </div>
             <button className="btn" type="submit" disabled={loading}>Search</button>
             <button className="btn btn-secondary" type="button" onClick={clearFilters}>Clear</button>
           </div>
@@ -289,6 +295,7 @@ const DepartmentsManager = () => {
                       {isAssigning ? (
                         <div className="flex-row gap-sm align-center">
                           <SiteSelector
+                            autoFocus
                             value={null}
                             onChange={(siteId) => {
                               if (siteId) handleSiteSelect(row.id, { id: siteId });

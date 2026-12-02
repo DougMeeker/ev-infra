@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { getEquipment, createEquipment, getEquipmentEnergy } from '../api';
+import { getEquipment, getEquipmentEnergy, getTransferSites, listVehicles, transferEquipment } from '../api';
+import SiteSelector from './SiteSelector';
 
 // Display year is dynamic based on backend energy summary/items
 
@@ -8,18 +9,39 @@ const EquipmentSection = ({ siteId, canEdit = false }) => {
   const [equipment, setEquipment] = useState([]);
   const [loading, setLoading] = useState(false);
   const [displayLabel, setDisplayLabel] = useState(null);
-  const [newEq, setNewEq] = useState({ mc_code: '', equipment_id: '', department_id: '', annual_miles: '', driving_hours: '' });
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(25);
   const [total, setTotal] = useState(0);
   const [returned, setReturned] = useState(0);
   const [sortKey, setSortKey] = useState(null);
   const [sortDir, setSortDir] = useState('asc');
+  const [transferSites, setTransferSites] = useState([]);
+  const [transferSitesLoading, setTransferSitesLoading] = useState(true);
+  const [transferInOpen, setTransferInOpen] = useState(false);
+  const [sourceSiteId, setSourceSiteId] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [availableVehicles, setAvailableVehicles] = useState([]);
+  const [searchingAvailable, setSearchingAvailable] = useState(false);
+  const [transferOutId, setTransferOutId] = useState(null);
+  const [destinationSiteId, setDestinationSiteId] = useState('');
+  const [transferringId, setTransferringId] = useState(null);
+  const [transferError, setTransferError] = useState('');
+  const [transferSuccess, setTransferSuccess] = useState('');
   // Streamlined: usage and annual/downtime edits moved to Vehicle Details page
+
+  useEffect(() => {
+    getTransferSites()
+      .then(res => setTransferSites(Array.isArray(res.data) ? res.data : []))
+      .catch(err => {
+        console.error('Error loading sites for equipment transfer', err);
+        setTransferError('Could not load sites for equipment transfers.');
+      })
+      .finally(() => setTransferSitesLoading(false));
+  }, []);
 
   const fetchAll = useCallback(() => {
     setLoading(true);
-    Promise.all([
+    return Promise.all([
       getEquipment(siteId, { page, perPage, sortBy: sortKey, sortDir }),
       getEquipmentEnergy(siteId)
     ])
@@ -40,20 +62,47 @@ const EquipmentSection = ({ siteId, canEdit = false }) => {
 
   useEffect(() => { fetchAll(); }, [fetchAll]);
 
-  const handleNewEqChange = (e) => setNewEq({ ...newEq, [e.target.name]: e.target.value });
+  const searchAvailableVehicles = () => {
+    if (!sourceSiteId) {
+      setTransferError('Select the site to transfer equipment from.');
+      return;
+    }
+    setTransferError('');
+    setTransferSuccess('');
+    setAvailableVehicles([]);
+    setSearchingAvailable(true);
+    listVehicles({ page: 1, perPage: 100, siteId: sourceSiteId, search: searchTerm.trim() })
+      .then(res => setAvailableVehicles(res.data?.items || []))
+      .catch(err => {
+        console.error('Error searching equipment to transfer', err);
+        setTransferError(err.response?.data?.error || 'Could not search equipment at that site.');
+      })
+      .finally(() => setSearchingAvailable(false));
+  };
 
-  const handleCreateEquipment = () => {
-    if (!newEq.mc_code) { alert('MC code required'); return; }
-    const payload = {
-      mc_code: newEq.mc_code.trim(),
-      equipment_id: newEq.equipment_id ? parseInt(newEq.equipment_id, 10) : undefined,
-      department_id: newEq.department_id || undefined,
-      annual_miles: newEq.annual_miles ? parseFloat(newEq.annual_miles) : undefined,
-      driving_hours: newEq.driving_hours ? parseFloat(newEq.driving_hours) : undefined
-    };
-    createEquipment(siteId, payload)
-      .then(() => { setNewEq({ mc_code: '', equipment_id: '', department_id: '', annual_miles: '', driving_hours: '' }); fetchAll(); })
-      .catch(err => { console.error('Failed to create equipment', err); alert('Create failed'); });
+  const handleTransfer = async (equipment, destinationId, direction) => {
+    const label = equipment.equipment_id ?? equipment.mc_code;
+    if (!window.confirm(`Transfer equipment ${label} to the selected site? Its usage history will move with it.`)) return;
+
+    setTransferError('');
+    setTransferSuccess('');
+    setTransferringId(equipment.id);
+    try {
+      await transferEquipment(equipment.id, Number(destinationId));
+      setTransferSuccess(`Equipment ${label} transferred successfully. Usage history moved with the vehicle.`);
+      if (direction === 'in') {
+        setAvailableVehicles(items => items.filter(item => item.id !== equipment.id));
+      } else {
+        setTransferOutId(null);
+        setDestinationSiteId('');
+      }
+      await fetchAll();
+    } catch (err) {
+      console.error('Equipment transfer failed', err);
+      setTransferError(err.response?.data?.error || 'Equipment transfer failed.');
+    } finally {
+      setTransferringId(null);
+    }
   };
 
   const handleSort = (key) => {
@@ -69,17 +118,102 @@ const EquipmentSection = ({ siteId, canEdit = false }) => {
   return (
     <div style={{ marginTop: '32px' }}>
       {canEdit && (
-      <div className="card" style={{ marginBottom: '16px' }}>
-        <h4 style={{ marginTop: 0 }}>Add Equipment</h4>
-        <div className="flex-row gap-sm" style={{ flexWrap: 'wrap' }}>
-          <input className="input" style={{ width: '120px' }} name="mc_code" placeholder="MC Code" value={newEq.mc_code} onChange={handleNewEqChange} />
-          <input className="input" style={{ width: '180px' }} name="equipment_id" placeholder="Identifier" value={newEq.equipment_id} onChange={handleNewEqChange} />
-          <input className="input" style={{ width: '140px' }} name="department_id" placeholder="Dept ID" value={newEq.department_id} onChange={handleNewEqChange} />
-          <input className="input" style={{ width: '140px' }} name="annual_miles" placeholder="Annual Miles" value={newEq.annual_miles} onChange={handleNewEqChange} />
-          <input className="input" style={{ width: '140px' }} name="driving_hours" placeholder="Driving Hrs (annual)" value={newEq.driving_hours} onChange={handleNewEqChange} />
-          <button className="btn" onClick={handleCreateEquipment}>Add</button>
+        <div className="card" style={{ marginBottom: '16px' }}>
+          <h4 style={{ marginTop: 0 }}>Transfer Equipment</h4>
+          <button
+            className="btn"
+            disabled={transferSitesLoading}
+            onClick={() => {
+              setTransferInOpen(open => !open);
+              setTransferOutId(null);
+              setTransferError('');
+              setTransferSuccess('');
+            }}
+          >
+            {transferInOpen ? 'Close Transfer In' : 'Transfer In'}
+          </button>
+          {transferInOpen && (
+            <div style={{ marginTop: 12 }}>
+              <p>Select the source site and vehicle. Existing usage history will move with the vehicle.</p>
+              <div className="flex-row gap-sm" style={{ flexWrap: 'wrap' }}>
+                <label>
+                  From site:
+                  <SiteSelector
+                    id="transfer-source-site"
+                    siteOptions={transferSites}
+                    value={sourceSiteId}
+                    onChange={value => {
+                      setSourceSiteId(value ? String(value) : '');
+                      setAvailableVehicles([]);
+                    }}
+                    placeholder="Search source site..."
+                    excludeSiteIds={[siteId]}
+                    variant="searchable"
+                    style={{ width: 260 }}
+                  />
+                </label>
+                <input
+                  className="input"
+                  placeholder="Search equipment ID or MC code"
+                  value={searchTerm}
+                  onChange={e => setSearchTerm(e.target.value)}
+                />
+                <button className="btn btn-secondary" disabled={searchingAvailable} onClick={searchAvailableVehicles}>
+                  {searchingAvailable ? 'Searching...' : 'Find Equipment'}
+                </button>
+              </div>
+              {availableVehicles.map(vehicle => (
+                <div key={vehicle.id} className="flex-row gap-sm" style={{ alignItems: 'center', marginTop: 8 }}>
+                  <span>
+                    ID {vehicle.equipment_id ?? '—'} · MC {vehicle.mc_code}
+                    {vehicle.catalog?.description ? ` · ${vehicle.catalog.description}` : ''}
+                  </span>
+                  <button
+                    className="btn"
+                    disabled={transferringId === vehicle.id}
+                    onClick={() => handleTransfer(vehicle, siteId, 'in')}
+                  >
+                    {transferringId === vehicle.id ? 'Transferring...' : 'Transfer to this site'}
+                  </button>
+                </div>
+              ))}
+              {!searchingAvailable && sourceSiteId && availableVehicles.length === 0 && (
+                <p>No matching equipment found at the selected site.</p>
+              )}
+            </div>
+          )}
+          {transferOutId != null && (
+            <div className="flex-row gap-sm" style={{ alignItems: 'center', marginTop: 12, flexWrap: 'wrap' }}>
+              <label>
+                Transfer to:
+                <SiteSelector
+                  id="transfer-destination-site"
+                  siteOptions={transferSites}
+                  value={destinationSiteId}
+                  onChange={value => setDestinationSiteId(value ? String(value) : '')}
+                  placeholder="Search destination site..."
+                  excludeSiteIds={[siteId]}
+                  variant="searchable"
+                  style={{ width: 260 }}
+                />
+              </label>
+              <button
+                className="btn"
+                disabled={!destinationSiteId || transferringId === transferOutId}
+                onClick={() => {
+                  const equipmentToTransfer = equipment.find(item => item.id === transferOutId);
+                  if (equipmentToTransfer) handleTransfer(equipmentToTransfer, destinationSiteId, 'out');
+                }}
+              >
+                {transferringId === transferOutId ? 'Transferring...' : 'Confirm Transfer Out'}
+              </button>
+              <button className="btn btn-secondary" onClick={() => setTransferOutId(null)}>Cancel</button>
+              <span>Usage history will move with the vehicle.</span>
+            </div>
+          )}
+          {transferError && <p role="alert" style={{ color: '#b00020' }}>{transferError}</p>}
+          {transferSuccess && <p role="status">{transferSuccess}</p>}
         </div>
-      </div>
       )}
 
       {/* Pagination controls */}
@@ -117,6 +251,7 @@ const EquipmentSection = ({ siteId, canEdit = false }) => {
                 </th>
               ))}
               <th style={{ borderBottom: '1px solid #ddd' }}>Details</th>
+              {canEdit && <th style={{ borderBottom: '1px solid #ddd' }}>Transfer</th>}
             </tr>
           </thead>
           <tbody>
@@ -145,6 +280,22 @@ const EquipmentSection = ({ siteId, canEdit = false }) => {
                   <td>
                     <Link className="btn btn-secondary" to={`/vehicle/${eq.id}`}>Details</Link>
                   </td>
+                  {canEdit && (
+                    <td>
+                      <button
+                        className="btn btn-secondary"
+                        onClick={() => {
+                          setTransferOutId(eq.id);
+                          setDestinationSiteId('');
+                          setTransferInOpen(false);
+                          setTransferError('');
+                          setTransferSuccess('');
+                        }}
+                      >
+                        Transfer out
+                      </button>
+                    </td>
+                  )}
                 </tr>
               );
             })}

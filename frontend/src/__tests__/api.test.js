@@ -58,6 +58,16 @@ describe('API Module', () => {
     });
   });
 
+  describe('Departments API', () => {
+    test('passes the equipment filter to the departments endpoint', () => {
+      actualApi.getDepartments({ hasEquipment: true });
+
+      expect(axios.get).toHaveBeenCalledWith(
+        expect.stringContaining('/departments/?has_equipment=1')
+      );
+    });
+  });
+
   describe('Services API', () => {
     test('getServices endpoint exists', () => {
       expect(actualApi.getServices).toBeDefined();
