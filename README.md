@@ -1191,10 +1191,36 @@ curl "http://localhost:5000/api/fleet/match-preview?min_confidence=0.7" | more
 curl -X POST "http://localhost:5000/api/fleet/import?min_confidence=0.7"
 ```
 
+The import response includes the first 25 errors by default. Add `all_errors=1` to return the full error list:
+```powershell
+curl -X POST "http://localhost:5000/api/fleet/import?min_confidence=0.7&all_errors=1"
+```
+
 Frontend:
 - Go to `Imports` → Fleet Vehicles card.
 - Click "Preview Matches" to review the first 25 suggested matches and confidence.
 - Click "Import Fleet" to create/update equipment records.
+
+## FOUR Report Import
+
+Upload a FOUR report CSV to `POST /api/fleet/four/import`. The file must be sent as multipart form data in the `file` field. The endpoint imports equipment assignments and monthly GPS usage, including reports with month names such as `October` and `Month,Year` columns.
+
+On Windows, preview the import first with `dry_run=1`:
+```powershell
+curl.exe -X POST -F "file=@C:\path\to\JANUARY_2026_FOUR_REPORT.csv" "http://localhost:5000/api/fleet/four/import?dry_run=1"
+```
+
+By default, the response includes only the first 25 errors. Add `all_errors=1` to return every error:
+```powershell
+curl.exe -X POST -F "file=@C:\path\to\JANUARY_2026_FOUR_REPORT.csv" "http://localhost:5000/api/fleet/four/import?dry_run=1&all_errors=1"
+```
+
+To apply the import, remove `dry_run=1`:
+```powershell
+curl.exe -X POST -F "file=@C:\path\to\JANUARY_2026_FOUR_REPORT.csv" "http://localhost:5000/api/fleet/four/import"
+```
+
+Optional query parameters include `min_confidence` (default `0`) to require a minimum site-match confidence, `overwrite_dept=1` to replace, rather than append to, an existing department assignment, and `all_errors=1` to include errors beyond the default first 25.
 
 ## Telematics Site Verification & Reassignment
 

@@ -2,6 +2,7 @@ from flask import Blueprint, jsonify, request, current_app
 from ..extensions import db
 from ..models import Site, Equipment, EquipmentCatalog, Department
 from ..services.utilization_service import import_utilization
+import calendar
 import csv
 import os
 import math
@@ -24,14 +25,29 @@ def haversine(lat1, lon1, lat2, lon2):
 
 
 def _site_has_department(site: Site, dept_id: str) -> bool:
-    """Check if a site has a department matching the given dept_id code (e.g. '07-1234' or '071234')."""
+    """Check if a site's department code matches, allowing padded or unpadded forms."""
     if not dept_id:
         return False
-    dept_id = dept_id.strip()
+
+    value = str(dept_id).strip()
+    if "-" in value:
+        parts = value.split("-")
+        if len(parts) != 2:
+            return False
+        district, unit = (part.strip() for part in parts)
+        if not (district.isdigit() and unit.isdigit()):
+            return False
+    else:
+        if not value.isdigit() or len(value) not in (5, 6):
+            return False
+        district, unit = value[:-4], value[-4:]
+
+    if not (1 <= len(district) <= 2 and 1 <= len(unit) <= 4):
+        return False
+    department_code = (int(district), int(unit))
+
     for d in site.departments:
-        code_dash = f"{d.district:02d}-{d.unit:04d}"
-        code_flat = f"{d.district:02d}{d.unit:04d}"
-        if dept_id == code_dash or dept_id == code_flat:
+        if department_code == (d.district, d.unit):
             return True
     return False
 
@@ -51,7 +67,7 @@ def find_best_site(dept_name: str, district: str, lat: float, lon: float, dept_i
                 break
 
     # Rule 1: use coordinates if present — nearest site within 10 km
-    if lat is not None and lon is not None:
+    if best is None and lat is not None and lon is not None:
         nearest = None
         nearest_dist = None
         for s in sites:
@@ -109,6 +125,11 @@ def normalize_float(val):
         return float(s)
     except Exception:
         return None
+
+
+def _errors_for_response(errors):
+    all_errors = str(request.args.get('all_errors', 'false')).lower() in ('1', 'true', 'yes', 'y')
+    return errors if all_errors else errors[:25]
 
 
 # Normalization helpers to make CSV header handling more forgiving
@@ -306,7 +327,7 @@ def import_fleet():
         'added': added,
         'updated': updated,
         'skipped': skipped,
-        'errors': errors[:25]
+        'errors': _errors_for_response(errors)
     }, 200
 
 
@@ -323,16 +344,31 @@ def _parse_four_header(header_row):
     def _matches(a, b):
         return a == b or a.replace(" ", "") == b.replace(" ", "")
 
-    target = ["YEAR", "MONTH", "GPS DAYS USED", "GPS MILES", "GPS ENG HRS"]
+    metrics = ["GPS DAYS USED", "GPS MILES", "GPS ENG HRS"]
     groups = []
-    i = 4  # skip EQID, DIST, DEPT ID, MC
-    while i + 4 < len(norm_h):
-        if all(_matches(norm_h[i + k], target[k]) for k in range(5)):
+    for i in range(len(norm_h) - 4):
+        if not all(_matches(norm_h[i + k + 2], metrics[k]) for k in range(3)):
+            continue
+        if _matches(norm_h[i], "YEAR") and _matches(norm_h[i + 1], "MONTH"):
             groups.append((i, i + 1, i + 2, i + 3, i + 4))
-            i += 5
-        else:
-            i += 1
+        elif _matches(norm_h[i], "MONTH") and _matches(norm_h[i + 1], "YEAR"):
+            groups.append((i + 1, i, i + 2, i + 3, i + 4))
     return col, groups
+
+
+_FOUR_MONTH_NUMBERS = {
+    name.casefold(): month
+    for month in range(1, 13)
+    for name in (calendar.month_name[month], calendar.month_abbr[month])
+}
+
+def _four_month_number(value):
+    numeric = _pf(value)
+    if numeric is not None:
+        if numeric.is_integer() and 1 <= numeric <= 12:
+            return int(numeric)
+        return None
+    return _FOUR_MONTH_NUMBERS.get(str(value).strip().casefold())
 
 
 def _pf(v):
@@ -344,6 +380,36 @@ def _pf(v):
         return float(s)
     except (ValueError, TypeError):
         return None
+
+
+def _four_usage_values(row):
+    """Extract monthly usage tuples from numeric or month-name period cells."""
+    values = []
+    for i in range(len(row) - 4):
+        year = _pf(row[i])
+        month = _four_month_number(row[i + 1])
+        if (
+            year is None
+            or not year.is_integer()
+            or not 1900 <= year <= 2100
+            or month is None
+        ):
+            month = _four_month_number(row[i])
+            year = _pf(row[i + 1])
+            if (
+                month is None
+                or year is None
+                or not year.is_integer()
+                or not 1900 <= year <= 2100
+            ):
+                continue
+
+        days = _pf(row[i + 2])
+        miles = _pf(row[i + 3])
+        hours = _pf(row[i + 4])
+        if days is not None or miles is not None or hours is not None:
+            values.append((int(year), month, days, miles, hours))
+    return values
 
 
 @fleet_bp.route("/four/import", methods=["POST"])
@@ -362,6 +428,7 @@ def import_four_report():
       - min_confidence: float, default 0.0
       - dry_run: 1/true/yes to preview without writing (default: false)
       - overwrite_dept: 1/true/yes to replace department_id with FOUR report value (default: false, appends)
+      - all_errors: 1/true/yes to return all errors instead of the first 25 (default: false)
     """
     if 'file' not in request.files:
         return {"error": "No file provided (field 'file')"}, 400
@@ -395,11 +462,11 @@ def import_four_report():
     except StopIteration:
         return {"error": "Empty file"}, 400
 
-    col, month_groups = _parse_four_header(header_row)
+    col, header_groups = _parse_four_header(header_row)
     rows_list = list(raw_reader)
     total = len(rows_list)
     usage_rows = []  # (equipment_pk, year, month, days, miles, hours) collected for bulk upsert
-    current_app.logger.info("[four/import] Starting: %d rows, dry_run=%s, sites loaded: %d, month_groups=%d", total, dry_run, len(all_sites), len(month_groups))
+    current_app.logger.info("[four/import] Starting: %d rows, dry_run=%s, sites loaded: %d, header_groups=%d", total, dry_run, len(all_sites), len(header_groups))
     for idx, raw_row in enumerate(rows_list):
         if idx > 0 and idx % 500 == 0:
             current_app.logger.info(
@@ -504,17 +571,10 @@ def import_four_report():
 
             # Collect usage rows for all month blocks
             if eq_pk is not None:
-                for (yi, mi, di, mli, hi) in month_groups:
-                    year  = _pf(raw_row[yi]  if yi  < len(raw_row) else None)
-                    month = _pf(raw_row[mi]  if mi  < len(raw_row) else None)
-                    if year is None or month is None:
-                        continue
-                    days  = _pf(raw_row[di]  if di  < len(raw_row) else None)
-                    miles = _pf(raw_row[mli] if mli < len(raw_row) else None)
-                    hours = _pf(raw_row[hi]  if hi  < len(raw_row) else None)
-                    if days is None and miles is None and hours is None:
-                        continue
-                    usage_rows.append((eq_pk, int(year), int(month), days, miles, hours))
+                usage_rows.extend(
+                    (eq_pk, year, month, days, miles, hours)
+                    for year, month, days, miles, hours in _four_usage_values(raw_row)
+                )
 
         except Exception as e:
             errors.append({'row': idx, 'error': str(e)})
@@ -530,7 +590,8 @@ def import_four_report():
             'dry_run': True,
             'count': len(preview),
             'skipped': skipped,
-            'errors': errors[:25],
+            'header_groups_detected': len(header_groups),
+            'errors': _errors_for_response(errors),
             'preview': preview,
         }), 200
 
@@ -550,7 +611,7 @@ def import_four_report():
                     days_utilized  = EXCLUDED.days_utilized,
                     miles          = EXCLUDED.miles,
                     driving_hours  = EXCLUDED.driving_hours,
-                    updated_at     = NOW()
+                    updated_at     = CURRENT_TIMESTAMP
             """)
             for eq_pk, year, month, days, miles, hours in usage_rows:
                 db.session.execute(upsert_sql, {
@@ -561,7 +622,12 @@ def import_four_report():
             usage_upserted = len(usage_rows)
         except Exception as e:
             db.session.rollback()
-            current_app.logger.warning("[four/import] Usage upsert failed: %s", e)
+            current_app.logger.exception("[four/import] Usage upsert failed")
+            return {
+                'error': f'Equipment import completed, but usage upsert failed: {e}',
+                'header_groups_detected': len(header_groups),
+                'usage_rows_detected': len(usage_rows),
+            }, 500
 
     return jsonify({
         'dry_run': False,
@@ -569,8 +635,10 @@ def import_four_report():
         'added': added,
         'updated': updated,
         'skipped': skipped,
+        'header_groups_detected': len(header_groups),
+        'usage_rows_detected': len(usage_rows),
         'usage_upserted': usage_upserted,
-        'errors': errors[:25],
+        'errors': _errors_for_response(errors),
     }), 200
 
 

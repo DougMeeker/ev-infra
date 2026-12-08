@@ -10,8 +10,20 @@ const FilesSection = ({ siteId, canEdit = false }) => {
   const [editingFileId, setEditingFileId] = useState(null);
   const [editName, setEditName] = useState('');
   const [editDescription, setEditDescription] = useState('');
+  const [previewFile, setPreviewFile] = useState(null);
   const [sortColumn, setSortColumn] = useState('uploaded_at');
   const [sortDirection, setSortDirection] = useState('desc');
+
+  useEffect(() => {
+    if (!previewFile) return undefined;
+
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') setPreviewFile(null);
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [previewFile]);
 
   // Helper function to check if file is HEIC format
   const isHeicFile = (file) => {
@@ -301,7 +313,14 @@ const FilesSection = ({ siteId, canEdit = false }) => {
                     <>
                       {String(f.content_type || '').startsWith('image/') && (
                         <div style={{marginTop:'6px'}}>
-                          <img src={fileViewUrl(f.id)} alt={f.original_name} style={{maxWidth:'200px', maxHeight:'120px', border:'1px solid var(--card-border)'}} />
+                          <button
+                            type="button"
+                            className="file-preview-button"
+                            aria-label={`Open larger preview of ${f.original_name}`}
+                            onClick={() => setPreviewFile(f)}
+                          >
+                            <img src={fileViewUrl(f.id)} alt="" style={{maxWidth:'200px', maxHeight:'120px', border:'1px solid var(--card-border)'}} />
+                          </button>
                         </div>
                       )}
                       {String(f.content_type || '').startsWith('application/pdf') && (
@@ -320,6 +339,31 @@ const FilesSection = ({ siteId, canEdit = false }) => {
             ))}
           </tbody>
         </table>
+      )}
+      {previewFile && (
+        <div className="file-preview-overlay">
+          <div
+            className="file-preview-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Preview of ${previewFile.original_name}`}
+          >
+            <button
+              type="button"
+              className="file-preview-close"
+              aria-label="Close preview"
+              onClick={() => setPreviewFile(null)}
+              autoFocus
+            >
+              Close
+            </button>
+            <img
+              className="file-preview-image"
+              src={fileViewUrl(previewFile.id)}
+              alt={previewFile.original_name}
+            />
+          </div>
+        </div>
       )}
     </div>
   );
